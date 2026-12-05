@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
-using System.Runtime.CompilerServices;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.GitHub;
 
@@ -105,9 +104,14 @@ public sealed class ReviewRun : IDisposable
     /// <summary>Gets the line observer receiving live process output.</summary>
     internal IObserver<string> LineObserver => _outputLines;
 
-    /// <summary>Requests cancellation of this review run.</summary>
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    public void Cancel() => _cts.Cancel();
+    /// <summary>Requests cancellation of this review run. Does nothing once the run has been disposed.</summary>
+    public void Cancel()
+    {
+        if (Volatile.Read(ref _disposed) == 0)
+        {
+            _cts.Cancel();
+        }
+    }
 
     /// <inheritdoc />
     public void Dispose()

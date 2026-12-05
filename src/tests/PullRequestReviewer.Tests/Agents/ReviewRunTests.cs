@@ -49,7 +49,7 @@ public sealed class ReviewRunTests
         await Assert.That(run.IsGuestRun).IsFalse();
     }
 
-    /// <summary>Verifies disposing twice is safe.</summary>
+    /// <summary>Verifies disposing twice, and cancelling after disposal, is safe.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task Dispose_Twice_IsSafe()
@@ -59,6 +59,7 @@ public sealed class ReviewRunTests
         run.Dispose();
 
         await Assert.That(run.Dispose).ThrowsNothing();
+        await Assert.That(run.Cancel).ThrowsNothing();
     }
 
     /// <summary>Verifies a guest with a blank label is named "collaborator" and only sees their own runs.</summary>

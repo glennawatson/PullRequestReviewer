@@ -163,6 +163,25 @@ public sealed class WebEndpointsTests : IDisposable
         await Assert.That(RequestAccessHelpers.ToRequester(context.User)!.IsOwner).IsTrue();
     }
 
+    /// <summary>Verifies a sign-in form whose token decodes to a null character is refused like any unknown token, not with a server error. The fuzz tests found it.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task RedeemInviteForm_TokenWithNullCharacter_IsRefused()
+    {
+        var entries = new List<AuditEntry>();
+        using var subscription = _auditLog.Entries.Subscribe(entries.Add);
+        var context = CreateContext(GuestPort);
+        context.Request.Method = "POST";
+        context.Request.ContentType = "application/x-www-form-urlencoded";
+        context.Request.Body = new MemoryStream("token=prr_%00"u8.ToArray());
+
+        var result = await WebEndpoints.RedeemInviteFormAsync(context, _inviteGate, Ports, _auditLog, TimeProvider.System);
+
+        await Assert.That(result.Url).IsEqualTo("/?inviteError=1");
+        await Assert.That(context.Response.Headers.SetCookie.Count).IsEqualTo(0);
+        await Assert.That(entries[^1].Outcome).IsEqualTo(AuditOutcomes.Denied);
+    }
+
     /// <summary>Creates a request context.</summary>
     /// <param name="port">Local port.</param>
     /// <returns>Context.</returns>

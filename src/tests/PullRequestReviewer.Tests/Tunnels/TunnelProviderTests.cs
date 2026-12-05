@@ -140,15 +140,14 @@ public sealed class TunnelProviderTests
         var configured = await provider.StartAsync(Origin, TunnelSettings.Default with { PublicBaseUrl = ReviewsUrl }, cancellationToken);
         await using var local = await provider.StartAsync(Origin, TunnelSettings.Default, cancellationToken);
         var lines = new List<string>();
-        bool? active = null;
-        using (configured.Logs.Subscribe(lines.Add))
-        using (configured.IsActive.Subscribe(value => active = value))
+        var completed = false;
+        using (configured.Logs.Subscribe(lines.Add, () => completed = true))
         {
             await Assert.That(configured.Kind).IsEqualTo(TunnelKind.Manual);
             await Assert.That(configured.PublicUri?.AbsoluteUri).IsEqualTo(ReviewsUrl);
             await Assert.That(lines[0]).Contains("ready");
             await configured.DisposeAsync();
-            await Assert.That(active).IsFalse();
+            await Assert.That(completed).IsTrue();
         }
 
         await configured.DisposeAsync();
@@ -166,8 +165,8 @@ public sealed class TunnelProviderTests
     public async Task StartCliTunnel_NoAddress_TimesOutWithoutAddress(CancellationToken cancellationToken)
     {
         var session = await TunnelSessionHelpers.StartCliTunnelAsync(TunnelKind.DevTunnel, new FakeProcessRunner(), new("devtunnel", []), knownPublicUri: null, ShortWait, cancellationToken);
-        bool? active = null;
-        using (session.IsActive.Subscribe(value => active = value))
+        var completed = false;
+        using (session.Logs.Subscribe(static _ => { }, () => completed = true))
         {
             await Assert.That(session.PublicUri).IsNull();
             await Assert.That(session.Kind).IsEqualTo(TunnelKind.DevTunnel);
@@ -175,7 +174,7 @@ public sealed class TunnelProviderTests
         }
 
         await session.DisposeAsync();
-        await Assert.That(active).IsFalse();
+        await Assert.That(completed).IsTrue();
     }
 
     /// <summary>Verifies a CLI that exits before printing an address fails the start, and a caller cancel is passed on.</summary>

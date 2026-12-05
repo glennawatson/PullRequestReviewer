@@ -53,9 +53,6 @@ public static class ReviewerSettingsValidator
     /// <summary>Punctuation allowed in model names, such as <c>claude-sonnet-5-5[1m]</c> or <c>openai/gpt-oss:20b</c>.</summary>
     private static readonly SearchValues<char> ModelPunctuation = SearchValues.Create("._-:/@[]");
 
-    /// <summary>Gets the sign-in providers ngrok accepts.</summary>
-    public static IReadOnlyList<string> SupportedNgrokOAuthProviders => NgrokOAuthProviders;
-
     /// <summary>Throws when any value in <paramref name="settings"/> is unsafe or invalid.</summary>
     /// <param name="settings">Settings to check.</param>
     /// <exception cref="ArgumentException">Thrown with a plain description of the first problem found.</exception>

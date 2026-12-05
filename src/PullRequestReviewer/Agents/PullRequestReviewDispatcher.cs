@@ -87,6 +87,12 @@ public sealed class PullRequestReviewDispatcher : IDisposable
     /// <summary>Atomic disposal guard.</summary>
     private int _disposed;
 
+    /// <summary>
+    /// Holders of <see cref="_concurrencyGate"/>: the dispatcher itself plus each executing run. The last one to let go
+    /// disposes it, so disposing the dispatcher never pulls the gate out from under a run that is still waiting or unwinding.
+    /// </summary>
+    private int _gateHolders = 1;
+
     /// <summary>Initializes a new instance of the <see cref="PullRequestReviewDispatcher"/> class with built-in agents and <see cref="TimeProvider.System"/>.</summary>
     /// <param name="settingsStore">Settings store.</param>
     /// <param name="processRunner">Process runner.</param>
@@ -261,10 +267,12 @@ public sealed class PullRequestReviewDispatcher : IDisposable
     /// <param name="runId">Run identifier.</param>
     /// <param name="requester">Who asked to cancel.</param>
     /// <returns><see langword="true"/> when found and signalled; otherwise <see langword="false"/>.</returns>
+    /// <exception cref="ObjectDisposedException">Thrown when the dispatcher has been disposed.</exception>
     public bool Cancel(string runId, ReviewRequester requester)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(runId);
         ArgumentNullException.ThrowIfNull(requester);
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         if (!_runsById.TryGetValue(runId, out var run) || !requester.CanAccess(run))
         {
             Audit("review.cancel", AuditOutcomes.Denied, requester, runId, "Run not found or not owned by the requester.");
@@ -291,7 +299,7 @@ public sealed class PullRequestReviewDispatcher : IDisposable
 
         _runs.Dispose();
         _runUpdated.Dispose();
-        _concurrencyGate.Dispose();
+        ReleaseGateHold();
     }
 
     /// <summary>Indexes <paramref name="providers"/> by <see cref="ICodingAgent.Kind"/>.</summary>
@@ -381,6 +389,7 @@ public sealed class PullRequestReviewDispatcher : IDisposable
     {
         var ct = run.CancellationToken;
         var acquired = false;
+        _ = Interlocked.Increment(ref _gateHolders);
 
         try
         {
@@ -412,8 +421,10 @@ public sealed class PullRequestReviewDispatcher : IDisposable
         {
             if (acquired)
             {
-                ReleaseGateSafe();
+                _ = _concurrencyGate.Release();
             }
+
+            ReleaseGateHold();
 
             PruneFinishedRuns();
             PublishRunSnapshot(run);
@@ -681,16 +692,12 @@ public sealed class PullRequestReviewDispatcher : IDisposable
         _runUpdated.OnNext(changedRun);
     }
 
-    /// <summary>Releases <see cref="_concurrencyGate"/> safely when racing with disposal.</summary>
-    private void ReleaseGateSafe()
+    /// <summary>Lets go of <see cref="_concurrencyGate"/>, disposing it when nothing else holds it.</summary>
+    private void ReleaseGateHold()
     {
-        try
+        if (Interlocked.Decrement(ref _gateHolders) == 0)
         {
-            _ = _concurrencyGate.Release();
-        }
-        catch (ObjectDisposedException)
-        {
-            // Dispatcher disposed while run was unwinding.
+            _concurrencyGate.Dispose();
         }
     }
 }

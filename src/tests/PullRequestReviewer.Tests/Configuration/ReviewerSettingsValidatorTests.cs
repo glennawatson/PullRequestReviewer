@@ -235,14 +235,11 @@ public sealed class ReviewerSettingsValidatorTests
     public async Task DescribeProblem_LoopbackHttpPublicUrl_IsAllowed() =>
         await Assert.That(ReviewerSettingsValidator.DescribeProblem(ReviewerSettings.Default with { Tunnel = TunnelSettings.Default with { PublicBaseUrl = "http://127.0.0.1:5181" } })).IsNull();
 
-    /// <summary>Verifies <see cref="ReviewerSettingsValidator.Validate"/> throws with the problem, and the supported ngrok providers are listed.</summary>
+    /// <summary>Verifies <see cref="ReviewerSettingsValidator.Validate"/> throws with the problem.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task Validate_Problem_Throws()
-    {
+    public async Task Validate_Problem_Throws() =>
         await Assert.That(static () => ReviewerSettingsValidator.Validate(ReviewerSettings.Default with { AllowedOwners = ["-rf"] })).Throws<ArgumentException>();
-        await Assert.That(ReviewerSettingsValidator.SupportedNgrokOAuthProviders).Contains("github");
-    }
 
     /// <summary>Asserts <paramref name="settings"/> is refused.</summary>
     /// <param name="settings">Settings.</param>

@@ -49,6 +49,12 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
     /// <summary>Mutable buffer backing <see cref="LiveLogLines"/> snapshots.</summary>
     private readonly List<string> _logBuffer = [];
 
+    /// <summary>
+    /// Guards the run list and selection. Run updates arrive on the dispatcher's threads while the page can change who is
+    /// signed in, so a check against one requester must not be applied after the requester has changed.
+    /// </summary>
+    private readonly Lock _selectionLock = new();
+
     /// <summary>Latest unfiltered run list from the dispatcher.</summary>
     private IReadOnlyList<ReviewRun> _allRuns = [];
 
@@ -288,7 +294,11 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
         _subscriptions.Add(Watch(nameof(Requester), static x => x.Requester).Subscribe(_ =>
         {
             MatchingRepositories = FilterRepositories(_allMatches);
-            ApplyRuns(_allRuns);
+            lock (_selectionLock)
+            {
+                ApplyRuns(_allRuns);
+            }
+
             this.RaisePropertyChanged(nameof(IsOwner));
         }));
 
@@ -323,13 +333,7 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
         });
         StartReviewCommand = ReactiveCommand.Create(StartReviewCore, canStartStream);
         CancelReviewCommand = ReactiveCommand.Create<string, bool>(runId => _dispatcher.Cancel(runId, Requester));
-        SelectRunCommand = ReactiveCommand.Create<ReviewRun>(run =>
-        {
-            if (Requester.CanAccess(run))
-            {
-                SelectedRun = run;
-            }
-        });
+        SelectRunCommand = ReactiveCommand.Create<ReviewRun>(SelectRunCore);
 
         _subscriptions.Add(SyncRepositoriesCommand);
         _subscriptions.Add(SelectRepositoryCommand);
@@ -359,18 +363,34 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
     /// <param name="runs">All runs, newest first.</param>
     private void ApplyRuns(IReadOnlyList<ReviewRun> runs)
     {
-        _allRuns = runs;
-        var visible = PullRequestReviewDispatcher.FilterVisibleRuns(runs, Requester);
-        Runs = visible;
-
-        if (SelectedRun is { } selected && !Requester.CanAccess(selected))
+        lock (_selectionLock)
         {
-            SelectedRun = null;
+            _allRuns = runs;
+            var visible = PullRequestReviewDispatcher.FilterVisibleRuns(runs, Requester);
+            Runs = visible;
+
+            if (SelectedRun is { } selected && !Requester.CanAccess(selected))
+            {
+                SelectedRun = null;
+            }
+
+            if (SelectedRun is null && visible.Count > 0)
+            {
+                SelectedRun = visible[0];
+            }
         }
+    }
 
-        if (SelectedRun is null && visible.Count > 0)
+    /// <summary>Selects <paramref name="run"/> when <see cref="Requester"/> may see it.</summary>
+    /// <param name="run">Run to select.</param>
+    private void SelectRunCore(ReviewRun run)
+    {
+        lock (_selectionLock)
         {
-            SelectedRun = visible[0];
+            if (Requester.CanAccess(run))
+            {
+                SelectedRun = run;
+            }
         }
     }
 
@@ -526,7 +546,7 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
         {
             IsError = false;
             var run = _dispatcher.Dispatch(target, Requester);
-            SelectedRun = run;
+            SelectRunCore(run);
             StatusMessage = $"Started a {run.AgentKind} review of {target.RepoSlug}#{target.PullNumber}.";
             return run;
         }

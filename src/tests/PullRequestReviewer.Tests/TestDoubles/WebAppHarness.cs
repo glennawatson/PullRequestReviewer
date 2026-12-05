@@ -7,6 +7,7 @@ using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -26,7 +27,11 @@ internal sealed class WebAppHarness : IAsyncDisposable
     private const string RepositoryJson =
         """{"name":"ReactiveUI","full_name":"reactiveui/ReactiveUI","owner":{"login":"reactiveui"},"description":"MVVM framework","private":false}""";
 
-    /// <summary>One open pull request as GitHub returns it.</summary>
+    /// <summary>A private repository as GitHub returns it.</summary>
+    private const string PrivateRepositoryJson =
+        """{"name":"Secret","full_name":"reactiveui/Secret","owner":{"login":"reactiveui"},"description":"Private work","private":true}""";
+
+    /// <summary>One open pull request.</summary>
     private const string PullRequestJson =
         """{"number":77,"title":"Fix scheduler","draft":true,"user":{"login":"alice"},"head":{"ref":"fix","sha":"abc"},"base":{"ref":"main","sha":"def"}}""";
 
@@ -104,7 +109,14 @@ internal sealed class WebAppHarness : IAsyncDisposable
     /// <summary>Builds and starts the application.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Started harness.</returns>
-    internal static async Task<WebAppHarness> StartAsync(CancellationToken cancellationToken)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static Task<WebAppHarness> StartAsync(CancellationToken cancellationToken) => StartAsync([], cancellationToken);
+
+    /// <summary>Builds and starts the application, with long-lived processes printing <paramref name="daemonLines"/>.</summary>
+    /// <param name="daemonLines">Lines a started process prints, such as a tunnel announcing its address.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Started harness.</returns>
+    internal static async Task<WebAppHarness> StartAsync(IReadOnlyList<string> daemonLines, CancellationToken cancellationToken)
     {
         var tempDir = Path.Combine(Path.GetTempPath(), $"prr-web-{Guid.NewGuid():N}");
         var seed = ReviewerSettings.Default with { AllowedOwners = ["reactiveui"], GitHubToken = "tok" };
@@ -114,10 +126,13 @@ internal sealed class WebAppHarness : IAsyncDisposable
         var cli = new ScriptedGitHubCli();
 
         var previousLocator = AppLocator.GetLocator();
-        var builder = WebApplication.CreateBuilder();
+
+        // Running from the build folder, the host needs the app's own name and the static web assets map to find the framework files.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions { ContentRootPath = RealServerHost.FindWebProject(), ApplicationName = typeof(Program).Assembly.GetName().Name });
         _ = builder.WebHost.UseTestServer();
+        _ = builder.WebHost.UseStaticWebAssets();
         Program.ConfigureHost(builder, store, inviteGate, auditLog);
-        _ = builder.Services.AddSingleton<IProcessRunner>(cli.CreateRunner());
+        _ = builder.Services.AddSingleton<IProcessRunner>(cli.CreateRunner(daemonLines));
         _ = builder.Services.AddSingleton<HttpMessageHandler>(new StubHttpMessageHandler(AnswerGitHub));
 
         var app = builder.Build();
@@ -182,6 +197,11 @@ internal sealed class WebAppHarness : IAsyncDisposable
             return (HttpStatusCode.OK, $"[{PullRequestJson}]");
         }
 
-        return path.StartsWith("/repos/", StringComparison.Ordinal) ? (HttpStatusCode.OK, RepositoryJson) : (HttpStatusCode.OK, $"[{RepositoryJson}]");
+        if (path.StartsWith("/repos/", StringComparison.Ordinal))
+        {
+            return (HttpStatusCode.OK, path.EndsWith("/Secret", StringComparison.Ordinal) ? PrivateRepositoryJson : RepositoryJson);
+        }
+
+        return (HttpStatusCode.OK, $"[{RepositoryJson},{PrivateRepositoryJson}]");
     }
 }

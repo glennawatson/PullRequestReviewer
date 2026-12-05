@@ -19,6 +19,12 @@ public sealed partial class PullRequestReviewDispatcherTests
     /// <summary>Most collaborator reviews that may be active at once.</summary>
     private const int MaxActiveGuestRuns = 6;
 
+    /// <summary>Times to try the dispose race, enough to hit it reliably before the fix.</summary>
+    private const int DisposeRaceAttempts = 50;
+
+    /// <summary>Longest a queued run may take to end once the dispatcher is disposed.</summary>
+    private static readonly TimeSpan QueuedRunSettleTime = TimeSpan.FromSeconds(5);
+
     /// <summary>Verifies a missing pull request, a crashing agent and a rejected post each fail the run with the reason, and an agent cut short is reported as timed out.</summary>
     /// <param name="step">Step that fails.</param>
     /// <param name="status">Expected run status.</param>
@@ -163,5 +169,31 @@ public sealed partial class PullRequestReviewDispatcherTests
         await Assert.That(run.Completion.IsCompletedSuccessfully).IsTrue();
         await Assert.That(run.Status).IsEqualTo(ReviewRunStatus.Canceled);
         await Assert.That(() => dispatcher.Dispatch(Target)).Throws<ObjectDisposedException>();
+        await Assert.That(() => dispatcher.Cancel(run.Id, ReviewRequester.Owner)).Throws<ObjectDisposedException>();
+    }
+
+    /// <summary>
+    /// Verifies disposing while runs are in flight, with more runs than slots, still lets every run finish. The race only
+    /// shows up some of the time, so it is tried many times; the fuzz tests found it.
+    /// </summary>
+    /// <param name="cancellationToken">Test cancellation token.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Dispose_WhileRunsAreInFlight_FinishesEveryRun(CancellationToken cancellationToken)
+    {
+        for (var attempt = 0; attempt < DisposeRaceAttempts; attempt++)
+        {
+            using var store = CreateStore(ReviewerSettings.Default);
+            var dispatcher = CreateDispatcher(store);
+            var runs = new[] { dispatcher.Dispatch(Target), dispatcher.Dispatch(Target, Alice), dispatcher.Dispatch(Target), dispatcher.Dispatch(Target) };
+
+            dispatcher.Dispose();
+
+            foreach (var run in runs)
+            {
+                await run.Completion.WaitAsync(QueuedRunSettleTime, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                await Assert.That(run.Completion.IsCompleted).IsTrue().Because($"attempt {attempt}, run {Array.IndexOf(runs, run)}");
+            }
+        }
     }
 }

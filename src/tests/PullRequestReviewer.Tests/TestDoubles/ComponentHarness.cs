@@ -61,4 +61,11 @@ internal sealed class ComponentHarness : IAsyncDisposable
     /// <returns>The harness.</returns>
     internal static async Task<ComponentHarness> StartAsync(CancellationToken cancellationToken) =>
         new(await WebAppHarness.StartAsync(cancellationToken));
+
+    /// <summary>Starts the app, with long-lived processes printing <paramref name="daemonLines"/>, and a bUnit context that renders against it.</summary>
+    /// <param name="daemonLines">Lines a started process prints, such as a tunnel announcing its address.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Started harness.</returns>
+    internal static async Task<ComponentHarness> StartAsync(IReadOnlyList<string> daemonLines, CancellationToken cancellationToken) =>
+        new(await WebAppHarness.StartAsync(daemonLines, cancellationToken));
 }

@@ -152,9 +152,6 @@ public static class TunnelSessionHelpers
         /// <summary>Replay log stream.</summary>
         private readonly ReplaySignal<string> _logs;
 
-        /// <summary>Active flag stream.</summary>
-        private readonly BehaviorSignal<bool> _isActive = new(true);
-
         /// <summary>Atomic disposal guard.</summary>
         private int _disposed;
 
@@ -182,9 +179,6 @@ public static class TunnelSessionHelpers
         public Uri? PublicUri { get; }
 
         /// <inheritdoc />
-        public IObservable<bool> IsActive => _isActive;
-
-        /// <inheritdoc />
         public IObservable<string> Logs => _logs;
 
         /// <inheritdoc />
@@ -195,10 +189,8 @@ public static class TunnelSessionHelpers
                 return;
             }
 
-            _isActive.OnNext(false);
             _logs.OnCompleted();
             await _process.DisposeAsync().ConfigureAwait(false);
-            _isActive.Dispose();
             _logs.Dispose();
         }
     }

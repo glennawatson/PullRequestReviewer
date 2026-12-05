@@ -6,7 +6,6 @@ using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Http.Features;
 using PullRequestReviewer.Security;
 using PullRequestReviewer.Tests.TestDoubles;
 using PullRequestReviewer.Web.Security;
@@ -258,15 +257,8 @@ public sealed class CallerAccessMiddlewareTests
     /// <summary>Sets a JSON request body, and a body pipe over it so JSON binding (which reads the pipe) sees it.</summary>
     /// <param name="request">Request.</param>
     /// <param name="json">JSON text.</param>
-    private static void SetJsonBody(HttpRequest request, string json)
-    {
-        var bytes = Encoding.UTF8.GetBytes(json);
-        request.ContentType = "application/json";
-        request.ContentLength = bytes.Length;
-        request.Body = new MemoryStream(bytes);
-        request.HttpContext.Features.Set<IRequestBodyPipeFeature>(new RequestBodyPipeFeature(request.HttpContext));
-        request.HttpContext.Features.Set<IHttpRequestBodyDetectionFeature>(new HasBody());
-    }
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static void SetJsonBody(HttpRequest request, string json) => RequestBodies.Set(request, "application/json", json);
 
     /// <summary>Reads the response body as text.</summary>
     /// <param name="context">Completed context.</param>
@@ -276,12 +268,5 @@ public sealed class CallerAccessMiddlewareTests
     {
         using var reader = new StreamReader(context.Response.Body, Encoding.UTF8);
         return await reader.ReadToEndAsync(cancellationToken);
-    }
-
-    /// <summary>Tells Minimal API binding that the hand-built request carries a body.</summary>
-    private sealed class HasBody : IHttpRequestBodyDetectionFeature
-    {
-        /// <inheritdoc />
-        public bool CanHaveBody => true;
     }
 }
