@@ -24,7 +24,7 @@ RUN dotnet publish src/PullRequestReviewer.Web/PullRequestReviewer.Web.csproj \
     -p:MinVerSkip=true
 
 # The full (not chiseled) image is needed because the coding CLIs run on Node.js and the reviews shell out to git and gh.
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf AS runtime
 ARG CLAUDE_CODE_VERSION=latest
 ARG CODEX_VERSION=latest
 
