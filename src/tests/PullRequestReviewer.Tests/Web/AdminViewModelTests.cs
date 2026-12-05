@@ -17,7 +17,8 @@ namespace PullRequestReviewer.Tests.Web;
 
 /// <summary>Tests for <see cref="AdminViewModel"/>.</summary>
 [DebuggerDisplay("AdminViewModelTests")]
-public sealed class AdminViewModelTests : IDisposable
+[NotInParallel(nameof(WebAppHarness))]
+public sealed partial class AdminViewModelTests : IDisposable
 {
     /// <summary>Per-test settings file.</summary>
     private readonly string _settingsPath = Path.Combine(Path.GetTempPath(), $"prr-admin-{Guid.NewGuid():N}.json");

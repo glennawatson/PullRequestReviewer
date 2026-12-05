@@ -12,8 +12,9 @@ This guide shows how to install PullRequestReviewer, sign in your coding agent, 
 6. [Turn on container reviews](#6-turn-on-container-reviews)
 7. [Run the app in a container too](#7-run-the-app-in-a-container-too)
 8. [How each container is locked down](#8-how-each-container-is-locked-down)
-9. [Troubleshooting](#9-troubleshooting)
-10. [Sources](#10-sources)
+9. [Stronger isolation with a separate kernel](#9-stronger-isolation-with-a-separate-kernel)
+10. [Troubleshooting](#10-troubleshooting)
+11. [Sources](#11-sources)
 
 ## 1. Choose a layout
 
@@ -46,6 +47,68 @@ You need:
 | Finch (macOS, Windows) | `finch` | |
 | Colima or OrbStack (macOS) | `docker` | They provide the Docker CLI. |
 | Any other | Full path to its CLI | Must accept `run --rm --read-only --cap-drop ...`. |
+
+### Install the tools on your system
+
+Pick your system. Each block installs GitHub CLI and Podman. Use Docker instead if you already have it. Then install the coding agents you want (below), and sign in to GitHub with `gh auth login`.
+
+**Fedora, RHEL, CentOS Stream**
+
+```sh
+sudo dnf install gh podman
+```
+
+**Debian 12+ and Ubuntu 24.04+**
+
+```sh
+sudo apt update
+sudo apt install gh podman
+```
+
+The `gh` package in Debian and Ubuntu can be a few versions behind. For the newest one, use [GitHub CLI's own apt repository](https://github.com/cli/cli/blob/trunk/docs/install_linux.md).
+
+**Arch Linux and Manjaro**
+
+```sh
+sudo pacman -S github-cli podman
+```
+
+**openSUSE**
+
+```sh
+sudo zypper install gh podman
+```
+
+**macOS** (with [Homebrew](https://brew.sh))
+
+```sh
+brew install gh podman
+podman machine init --now
+```
+
+On a Mac, containers run inside a small Linux virtual machine that `podman machine` creates. Docker Desktop, OrbStack and Colima work too; set **Container CLI** to `docker` for them.
+
+**Windows** (PowerShell)
+
+```powershell
+winget install --id GitHub.cli
+winget install --id RedHat.Podman
+podman machine init --now
+```
+
+On Windows, containers run inside WSL 2. Docker Desktop (`winget install --id Docker.DockerDesktop`) works too; set **Container CLI** to `docker`.
+
+#### Coding agents
+
+Install one or more. Each installs to your user account, with no `sudo`.
+
+| Agent | Linux and macOS | Windows (PowerShell) |
+| --- | --- | --- |
+| Claude Code | `curl -fsSL https://claude.ai/install.sh \| bash` | `irm https://claude.ai/install.ps1 \| iex` |
+| Codex | `npm install -g @openai/codex`, or `brew install --cask codex` on macOS | `powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 \| iex"` |
+| Antigravity CLI (agy) | `curl -fsSL https://antigravity.google/cli/install.sh \| bash` | `irm https://antigravity.google/cli/install.ps1 \| iex` |
+
+You only need these on your machine for layout A. With the review sandbox on, the agent runs from the [agent image](#3-build-an-agent-image) instead, and you sign it in with a variable or a sign-in volume ([step 4](#4-sign-in-your-agent)).
 
 ## 3. Build an agent image
 
@@ -156,9 +219,7 @@ agent container --(prr-agents, internal)--> prr-egress (Squid) --> allowed hosts
    podman compose -f docker/egress/compose.yaml up -d
    ```
 
-2. In **Admin > Coding agent > Container settings**, set:
-   - **Network**: `prr-agents`
-   - **Egress proxy**: `http://prr-egress:3128`
+2. In **Admin > Review sandbox > 3. Network**, choose **Only allowed sites**. This sets the network to `prr-agents` and the proxy to `http://prr-egress:3128`. If you changed those names, choose **My own network and proxy** and type them in.
 
 3. Edit `docker/egress/allowed-domains.txt` to open only what your reviews need, then restart the proxy (`docker restart prr-egress`).
 
@@ -196,19 +257,32 @@ The app sets `HTTPS_PROXY`, `HTTP_PROXY`, their lower-case forms and `NODE_USE_E
 
 ## 6. Turn on container reviews
 
-Open **Admin > Coding agent** on the owner page (`http://127.0.0.1:5180/admin`), switch on **Run each review in its own container**, and fill in:
+Open **Admin** on the owner page (`http://127.0.0.1:5180/admin`). The setup guide at the top shows what is left to do. Each step links to its section.
 
-| Field | Example | Meaning |
-| --- | --- | --- |
-| Container CLI | `podman` | Any CLI from [step 2](#2-before-you-start). |
-| Image | `pull-request-reviewer-agent:dotnet` | The image from [step 3](#3-build-an-agent-image). |
-| Network | `prr-agents` | Optional. The internal network from [step 5](#5-limit-what-agents-can-reach). |
-| Egress proxy | `http://prr-egress:3128` | Optional. The allow-list proxy. |
-| Sign-in volume | `prr-claude-home` | Optional. The volume from [step 4](#4-sign-in-your-agent). |
-| Memory (MB) | `4096` | Memory limit per review. At least 256. |
-| Process limit | `512` | Process limit per review. At least 64. |
+**2. Coding agent** sets up the AI:
 
-Select **Save agent**. The badge shows **Container CLI found** when the CLI is on `PATH`. Values that could be read as extra options (for example an image name starting with `-`) are refused, and every save is written to the audit log.
+| Field | Meaning |
+| --- | --- |
+| Agent | Claude Code, Codex or Antigravity. |
+| Model, Effort | Leave on the defaults unless you need more. Higher effort is slower and costs more. |
+| Time limit | Minutes before a review is stopped. |
+| Review guidance | Your own instructions, added to every prompt. Collaborators cannot see or change it. |
+| Fallback models, Spend limit | Claude Code only. Models to try when the main one is busy, and the most one review may spend. |
+| Local model | Codex only. Use `ollama` or `lmstudio` on your own machine instead of OpenAI. |
+
+**3. Review sandbox** sets up the container. Switch on **Run each review in a fresh container**, then work through the five groups:
+
+| Group | Field | Example | Meaning |
+| --- | --- | --- | --- |
+| 1. Container | Container CLI | `podman` | Any CLI from [step 2](#2-before-you-start). |
+| | Agent image | `pull-request-reviewer-agent:dotnet` | The image from [step 3](#3-build-an-agent-image). Pick the one for your language. |
+| | Download the image | Only when missing | When the engine pulls the image. |
+| 2. Isolation | Runtime | Standard container | Choose gVisor, libkrun or Kata for a separate kernel. See [step 9](#9-stronger-isolation-with-a-separate-kernel). |
+| 3. Network | What the agent can reach | Only allowed sites | Uses the proxy from [step 5](#5-limit-what-agents-can-reach). **No network** suits local models. |
+| 4. Sign-in | Sign-in volume | `prr-claude-home` | Optional. The volume from [step 4](#4-sign-in-your-agent). Leave blank to use API keys. |
+| 5. Limits | Memory, CPUs, Processes, Scratch space | 4096, 2, 512, 1024 | Limits per review. |
+
+**What each review runs** shows the exact command for your settings. Only options you change are added. If a value is not safe, for example an image name starting with `-`, the box shows the problem instead and the settings are not saved. Every save is written to the audit log.
 
 ## 7. Run the app in a container too
 
@@ -287,16 +361,146 @@ Every review container is started with these options. You do not need to set the
 | `--env NAME` | Credentials are passed by name, never as values on the command line. |
 | No GitHub token | The agent cannot push, approve or comment. The app posts the review after checking it for secrets. |
 
-The agent CLI also runs in its own read-only mode inside the container: Claude Code with `--restricted` and only read tools, Codex with `--sandbox read-only`, and agy in plan mode.
+The agent CLI also runs in its own read-only mode inside the container, with your own customisations and any agent files in the pull request switched off:
+
+| Agent | Locked options |
+| --- | --- |
+| Claude Code | `--restricted` with only the Read, Grep and Glob tools, `--safe-mode` (no CLAUDE.md, skills, plugins, hooks or MCP servers), no permission prompts, nothing saved. |
+| Codex | `--sandbox read-only`, `--ignore-user-config`, `--ignore-rules` (no `.rules` files), `--ephemeral`. |
+| agy | `--mode plan`, `--sandbox`, `--disable-slash-commands`. |
+
+Admin only adds the options you fill in: model, fallback model, effort, budget, local model and extra arguments.
+
+Under **Advanced**, **More options** lists the agent options that help in the review sandbox, as switches with a short explanation:
+
+| Agent | Option | Why |
+| --- | --- | --- |
+| Claude Code | `--verbose` | Shows each step the agent takes in the live log. |
+| Claude Code | `--exclude-dynamic-system-prompt-sections` | Keeps the machine's folders and git status out of the prompt. |
+| Codex | `--skip-git-repo-check` | Lets Codex run when git does not trust the checkout, which can happen in a container where the files belong to another user. |
+| Codex | `--color=never` | Keeps colour codes out of the live log. |
+
+agy has none: its useful settings (model and effort) are fields of their own. Ticking a switch adds the option to **Extra options**.
+
+**Extra options** takes any other option from the agent's own `--help`, separated by spaces, so a value cannot contain spaces. Use **Review guidance** for extra instructions to the agent. Options that would undo the lockdown are refused when you save, in both `--option` and `--option=value` form. That covers:
+
+- anything that skips permissions or adds tools, agents, plugins, MCP servers, folders or settings;
+- anything that loads another conversation, such as `--continue`, `--resume` or `--conversation`, because its contents could end up in a public review;
+- anything that moves the session somewhere else: a worktree, the cloud, a remote server, the desktop app or remote control.
 
 For more isolation:
 
 - use a rootless engine (rootless Podman or rootless Docker);
 - use the egress proxy from [step 5](#5-limit-what-agents-can-reach);
 - use a separate sign-in volume per agent, or a token variable and no volume at all;
-- keep the default seccomp and AppArmor or SELinux profiles. Never add `--privileged`.
+- keep the default seccomp and AppArmor or SELinux profiles. Never add `--privileged`;
+- run each review on its own kernel, as described in the next section.
 
-## 9. Troubleshooting
+## 9. Stronger isolation with a separate kernel
+
+A normal container shares your machine's kernel. These runtimes give each review its own kernel, so a kernel bug inside the container cannot reach your machine. Choose one under **Review sandbox > 2. Isolation > Runtime**.
+
+| Runtime | How it isolates | Needs |
+| --- | --- | --- |
+| **libkrun** (`krun`) | A tiny virtual machine per container. | KVM, Podman, and the `crun-krun` package. |
+| **Kata Containers** (`kata`) | A lightweight virtual machine per container. | KVM and the `kata-containers` package. |
+| **gVisor** (`runsc`) | A kernel written in Go that runs in user space. | The `runsc` binary. No KVM needed. Docker or rootful Podman; see the note below for rootless Podman. |
+
+Check that your machine has KVM:
+
+```sh
+ls -l /dev/kvm
+```
+
+### Fedora, RHEL and CentOS Stream
+
+```sh
+# libkrun microVMs for Podman (recommended on Fedora)
+sudo dnf install crun-krun
+
+# Kata Containers
+sudo dnf install kata-containers
+```
+
+Podman already knows both runtimes by name. Try one:
+
+```sh
+podman run --rm --runtime krun pull-request-reviewer-agent:dotnet uname -r
+podman run --rm --runtime kata pull-request-reviewer-agent:dotnet uname -r
+```
+
+Each prints a kernel version that differs from `uname -r` on your machine, because the container runs on its own kernel.
+
+gVisor has no Fedora package (`gvisor-tap-vsock` in the Fedora repositories is Podman's network helper, not gVisor). Install the release tarball from [gVisor's install page](https://gvisor.dev/docs/user_guide/install/). It holds `runsc`, the containerd shim and a `gvisor-bin/` folder that `runsc` needs next to it:
+
+```sh
+ARCH=$(uname -m)
+URL=https://storage.googleapis.com/gvisor/releases/release/latest/${ARCH}
+curl -fL -O ${URL}/gvisor.tar.zstd -O ${URL}/gvisor.tar.zstd.sha512
+sha512sum -c gvisor.tar.zstd.sha512
+sudo tar --zstd -xf gvisor.tar.zstd -C /usr/local/bin
+rm -f gvisor.tar.zstd gvisor.tar.zstd.sha512
+```
+
+Older guides download `runsc` on its own; gVisor no longer publishes it that way.
+
+Then tell your container engine about it.
+
+Docker:
+
+```sh
+sudo runsc install
+sudo systemctl restart docker
+docker run --rm --runtime runsc pull-request-reviewer-agent:dotnet uname -r
+```
+
+Podman: add it to `~/.config/containers/containers.conf` (or `/etc/containers/containers.conf` for every user):
+
+```toml
+[engine.runtimes]
+runsc = ["/usr/local/bin/runsc"]
+```
+
+```sh
+sudo podman run --rm --runtime runsc --security-opt label=disable pull-request-reviewer-agent:dotnet uname -r
+```
+
+Then pick **gVisor (runsc)** as the runtime in **Review sandbox**.
+
+**gVisor and rootless Podman on Fedora:** tested with Podman 6.2.1 and gVisor release-20261130.0, gVisor does not start under rootless Podman with the default settings. `runsc` refuses SELinux labels ("SELinux is not supported"), and it cannot create the cgroups that enforce the memory and process limits ("requires interactive authentication" or "cgroup.subtree_control: permission denied"). It does start with `--security-opt label=disable --runtime-flag ignore-cgroups`, but then the memory and process limits are not enforced. On rootless Podman, use **libkrun** instead: it keeps every lockdown option, including the limits, and runs each review on its own kernel. Use gVisor with Docker or rootful Podman.
+
+### Debian and Ubuntu
+
+gVisor has its own apt repository:
+
+```sh
+curl -fsSL https://gvisor.dev/archive.key | sudo gpg --dearmor -o /usr/share/keyrings/gvisor-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/gvisor-archive-keyring.gpg] https://storage.googleapis.com/gvisor/releases release main" | sudo tee /etc/apt/sources.list.d/gvisor.list
+sudo apt update
+sudo apt install runsc
+```
+
+With Docker installed, the package registers `runsc` with Docker for you. For Kata Containers, use [its releases](https://github.com/kata-containers/kata-containers/releases).
+
+### Arch Linux
+
+gVisor is in the AUR as `gvisor-bin`, for example with `yay -S gvisor-bin`. Kata Containers and libkrun are also in the AUR.
+
+### Other Linux systems
+
+Use gVisor's release tarball, as shown for Fedora above. It works on any x86_64 or ARM64 Linux.
+
+### macOS
+
+Docker and Podman already run containers inside a Linux virtual machine on a Mac, so your Mac's own system is never shared with a review. With Podman 6, that machine uses libkrun by default. The runtimes above run inside that machine, not on macOS itself, so you rarely need them.
+
+### Windows
+
+Docker Desktop and Podman run containers inside WSL 2, a Linux virtual machine, so Windows itself is never shared with a review. To also give each review its own kernel, install gVisor inside your WSL 2 distribution with the Debian and Ubuntu steps above, and use Docker there.
+
+Claude Code on the web runs each session in an isolated, Anthropic-managed virtual machine. These runtimes give your local reviews the same kind of boundary.
+
+## 10. Troubleshooting
 
 These steps were tested with rootless Podman 6.2 on Fedora with SELinux enforcing: every agent image, the hardened run options, the read-only checkout, the egress proxy (allowed host, refused host, no route without the proxy) and layout C through the Podman socket. The same steps were also run under rootless Docker Engine 29.10.1: the hardened run options with the .NET agent image (non-root user, read-only checkout and root file system, no capabilities, `no-new-privileges`, no container left behind) and the egress proxy on an internal network (allowed hosts reached, other hosts and plain HTTP refused, no route without the proxy, every request in `docker logs prr-egress`). nerdctl and Finch accept the same options but were not run.
 
@@ -308,7 +512,7 @@ These steps were tested with rootless Podman 6.2 on Fedora with SELinux enforcin
 | Squid exits with "is a subdomain of" | Remove the host that a leading-dot entry already covers. |
 | Docker Desktop on Windows cannot mount the checkout | Make sure the drive is shared with Docker Desktop. |
 
-## 10. Sources
+## 11. Sources
 
 Quotes in this guide come from:
 
@@ -318,4 +522,6 @@ Quotes in this guide come from:
 - Docker, [Rootless mode](https://docs.docker.com/engine/security/rootless/): "Rootless mode lets you run the Docker daemon and containers as a non-root user to mitigate potential vulnerabilities in the daemon and the container runtime."
 - Anthropic, [Claude Code authentication](https://code.claude.com/docs/en/authentication): `CLAUDE_CODE_OAUTH_TOKEN` and `claude setup-token`.
 - OpenAI, [Codex authentication](https://developers.openai.com/codex/auth): `codex login --device-auth` and `~/.codex/auth.json`.
+- Anthropic, [Claude Code sandbox environments](https://code.claude.com/docs/en/sandbox-environments): Claude Code on the web runs each session in an isolated, Anthropic-managed virtual machine.
+- gVisor, [Installation](https://gvisor.dev/docs/user_guide/install/): installing `runsc` and registering it with Docker.
 - Google, [Antigravity CLI install and authentication](https://antigravity.google/docs/install/): `GEMINI_API_KEY` and `modelProvider`.

@@ -109,7 +109,7 @@ public sealed class InviteGate : IDisposable
         var tokenHash = HashToken(rawToken);
         var now = _timeProvider.GetUtcNow();
         var span = lifetime is { } requested && requested > TimeSpan.Zero ? requested : DefaultInviteLifetime;
-        DateTimeOffset? expiresAt = now.Add(span > MaxInviteLifetime ? MaxInviteLifetime : span);
+        var expiresAt = now.Add(span > MaxInviteLifetime ? MaxInviteLifetime : span);
 
         InviteRecord record;
         IReadOnlyList<InviteRecord> snapshot;
@@ -159,8 +159,8 @@ public sealed class InviteGate : IDisposable
 
             var issuedSession = $"prs_{CreateUrlSafeSecret()}";
             var sessionHash = HashToken(issuedSession);
-            var cookieExpiry = matched.ExpiresAt is { } exp && exp < now.AddDays(SessionCookieDays)
-                ? exp
+            var cookieExpiry = matched.ExpiresAt < now.AddDays(SessionCookieDays)
+                ? matched.ExpiresAt
                 : now.AddDays(SessionCookieDays);
 
             RemoveExpiredSessionsLocked(now);
@@ -299,7 +299,16 @@ public sealed class InviteGate : IDisposable
     private static string CleanLabel(string? label)
     {
         const int maxLabelChars = 60;
-        var clean = string.IsNullOrWhiteSpace(label) ? "collaborator" : label.Trim();
+
+        // Control characters are dropped so a label cannot break lines in the console audit log.
+        var builder = new StringBuilder(label?.Length ?? 0);
+        foreach (var ch in label ?? string.Empty)
+        {
+            _ = builder.Append(char.IsControl(ch) ? ' ' : ch);
+        }
+
+        var clean = builder.ToString().Trim();
+        clean = clean.Length == 0 ? "collaborator" : clean;
         return clean.Length > maxLabelChars ? clean[..maxLabelChars] : clean;
     }
 
@@ -363,7 +372,7 @@ public sealed class InviteGate : IDisposable
             return null;
         }
 
-        return matched.ExpiresAt is { } exp && now >= exp ? null : matched;
+        return now >= matched.ExpiresAt ? null : matched;
     }
 
     /// <summary>Finds a session that is unexpired and whose invite still exists and is unexpired.</summary>
@@ -374,7 +383,7 @@ public sealed class InviteGate : IDisposable
         _sessions.TryGetValue(sessionHash, out var session)
         && now < session.ExpiresAt
         && _invites.TryGetValue(session.InviteId, out var parent)
-        && (parent.ExpiresAt is null || now < parent.ExpiresAt)
+        && now < parent.ExpiresAt
             ? session
             : null;
 
@@ -483,7 +492,7 @@ public sealed class InviteGate : IDisposable
             foreach (var invite in store.Invites)
             {
                 // Invites saved before expiry became mandatory get the maximum lifetime from their creation time.
-                _invites[invite.Id] = invite.ExpiresAt is null ? invite with { ExpiresAt = invite.CreatedAt.Add(MaxInviteLifetime) } : invite;
+                _invites[invite.Id] = invite.ExpiresAt == default ? invite with { ExpiresAt = invite.CreatedAt.Add(MaxInviteLifetime) } : invite;
             }
 
             foreach (var session in store.Sessions)
@@ -491,17 +500,9 @@ public sealed class InviteGate : IDisposable
                 _sessions[session.SessionHash] = session;
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or UnauthorizedAccessException or IOException)
         {
-            // Ignore corrupted file and start clean.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Unreadable file: start with no invites, which fails closed.
-        }
-        catch (IOException)
-        {
-            // Ignore transient read failure and start clean.
+            // A damaged or unreadable file starts with no invites, which fails closed.
         }
     }
 
@@ -519,13 +520,9 @@ public sealed class InviteGate : IDisposable
             var json = JsonSerializer.Serialize(payload, InviteStoreJsonContext.Default.PersistedInviteStore);
             PrivateFileWriter.WriteAllText(_filePath, json);
         }
-        catch (IOException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Keep in-memory state working if disk write is unavailable.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Keep in-memory state working if the file is not writable.
+            // Keep in-memory state working if the file cannot be written.
         }
     }
 }

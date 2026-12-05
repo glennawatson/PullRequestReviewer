@@ -2,6 +2,7 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.Execution;
 
@@ -26,40 +27,14 @@ public static class TunnelSessionHelpers
     /// <param name="knownPublicUri">Optional pre-known public URI (such as a static ngrok domain or Named Tunnel URL).</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Active <see cref="ITunnelSession"/>.</returns>
-    public static async Task<ITunnelSession> StartCliTunnelAsync(
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Task<ITunnelSession> StartCliTunnelAsync(
         TunnelKind kind,
         IProcessRunner runner,
         ProcessSpec spec,
         Uri? knownPublicUri,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(runner);
-        ArgumentNullException.ThrowIfNull(spec);
-
-        var logs = new ReplaySignal<string>(LogReplayCapacity, TimeSpan.MaxValue);
-        var urlTcs = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        using var detectorSub = logs.Subscribe(line =>
-        {
-            if (CliProcessHelpers.TryExtractHttpsUri(line) is { } discovered)
-            {
-                _ = urlTcs.TrySetResult(discovered);
-            }
-        });
-
-        var process = await runner.StartAsync(spec, logs, cancellationToken).ConfigureAwait(false);
-        try
-        {
-            var resolvedUri = knownPublicUri ?? await WaitForAnnouncedUriAsync(process, urlTcs.Task, cancellationToken).ConfigureAwait(false);
-            return new ProcessTunnelSession(kind, process, resolvedUri, logs);
-        }
-        catch
-        {
-            await process.DisposeAsync().ConfigureAwait(false);
-            logs.Dispose();
-            throw;
-        }
-    }
+        CancellationToken cancellationToken) =>
+        StartCliTunnelAsync(kind, runner, spec, knownPublicUri, TimeSpan.FromSeconds(UrlAnnouncementTimeoutSeconds), cancellationToken);
 
     /// <summary>Parses an optional HTTPS URL string when valid.</summary>
     /// <param name="rawUrl">Configured URL text.</param>
@@ -81,19 +56,70 @@ public static class TunnelSessionHelpers
         return Uri.TryCreate(trimmed, UriKind.Absolute, out var uri) ? uri : null;
     }
 
+    /// <summary>Starts <paramref name="spec"/> via <paramref name="runner"/> and waits up to <paramref name="announcementTimeout"/> for an HTTPS URL.</summary>
+    /// <param name="kind">Tunnel kind.</param>
+    /// <param name="runner">Process runner.</param>
+    /// <param name="spec">Tunnel CLI invocation.</param>
+    /// <param name="knownPublicUri">Optional pre-known public URI (such as a static ngrok domain or Named Tunnel URL).</param>
+    /// <param name="announcementTimeout">How long to wait for the CLI to print its address.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Active <see cref="ITunnelSession"/>.</returns>
+    internal static async Task<ITunnelSession> StartCliTunnelAsync(
+        TunnelKind kind,
+        IProcessRunner runner,
+        ProcessSpec spec,
+        Uri? knownPublicUri,
+        TimeSpan announcementTimeout,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(runner);
+        ArgumentNullException.ThrowIfNull(spec);
+
+        var logs = new ReplaySignal<string>(LogReplayCapacity, TimeSpan.MaxValue);
+        var urlTcs = new TaskCompletionSource<Uri>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        using var detectorSub = logs.Subscribe(line =>
+        {
+            if (CliProcessHelpers.TryExtractHttpsUri(line) is { } discovered)
+            {
+                _ = urlTcs.TrySetResult(discovered);
+            }
+        });
+
+        var process = await runner.StartAsync(spec, logs, cancellationToken).ConfigureAwait(false);
+        ITunnelSession? session = null;
+        try
+        {
+            var resolvedUri = knownPublicUri ?? await WaitForAnnouncedUriAsync(process, urlTcs.Task, announcementTimeout, cancellationToken).ConfigureAwait(false);
+            session = new ProcessTunnelSession(kind, process, resolvedUri, logs);
+            return session;
+        }
+        finally
+        {
+            // A failed start must not leave the tunnel CLI running.
+            if (session is null)
+            {
+                await process.DisposeAsync().ConfigureAwait(false);
+                logs.Dispose();
+            }
+        }
+    }
+
     /// <summary>Waits briefly for the CLI output stream to print an HTTPS URL while checking for early process exit.</summary>
     /// <param name="process">Started tunnel process.</param>
-    /// <param name="urlTask">Task completing when a URL is spotted.</param>
+    /// <param name="urlTask">Task completing when a URL is spotted; it only ever succeeds.</param>
+    /// <param name="timeout">How long to wait.</param>
     /// <param name="cancellationToken">Caller cancellation token.</param>
     /// <returns>Discovered <see cref="Uri"/> or <see langword="null"/> on timeout.</returns>
     /// <exception cref="InvalidOperationException">Thrown if the tunnel CLI exits immediately during startup.</exception>
     private static async Task<Uri?> WaitForAnnouncedUriAsync(
         IRunningProcess process,
         Task<Uri> urlTask,
+        TimeSpan timeout,
         CancellationToken cancellationToken)
     {
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeoutCts.CancelAfter(TimeSpan.FromSeconds(UrlAnnouncementTimeoutSeconds));
+        timeoutCts.CancelAfter(timeout);
 
         using var pollTimer = new PeriodicTimer(TimeSpan.FromMilliseconds(PollIntervalMilliseconds));
         try
@@ -105,17 +131,15 @@ public static class TunnelSessionHelpers
                     throw new InvalidOperationException("Tunnel client exited before establishing a public endpoint.");
                 }
 
-                if (!await pollTimer.WaitForNextTickAsync(timeoutCts.Token).ConfigureAwait(false))
-                {
-                    break;
-                }
+                _ = await pollTimer.WaitForNextTickAsync(timeoutCts.Token).ConfigureAwait(false);
             }
 
-            return urlTask.IsCompletedSuccessfully ? await urlTask.ConfigureAwait(false) : null;
+            return await urlTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
         {
-            return urlTask.IsCompletedSuccessfully ? await urlTask.ConfigureAwait(false) : null;
+            // No address was printed in time; the tunnel keeps running and the owner can still share a configured URL.
+            return null;
         }
     }
 

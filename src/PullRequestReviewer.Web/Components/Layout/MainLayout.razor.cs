@@ -32,11 +32,8 @@ public partial class MainLayout : LayoutComponentBase
     /// <summary>Gets a value indicating whether the owner is signed in.</summary>
     protected bool IsOwner => _requester is { IsOwner: true };
 
-    /// <summary>Gets a value indicating whether a collaborator is signed in.</summary>
-    protected bool IsGuest => _requester is { IsOwner: false };
-
-    /// <summary>Gets the signed-in user's display name.</summary>
-    protected string CallerLabel => _requester?.Label ?? string.Empty;
+    /// <summary>Gets the signed-in collaborator, or <see langword="null"/> when the owner or nobody is signed in.</summary>
+    protected ReviewRequester? Guest => _requester is { IsOwner: false } ? _requester : null;
 
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()

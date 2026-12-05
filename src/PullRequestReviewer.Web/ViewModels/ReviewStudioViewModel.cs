@@ -8,6 +8,7 @@ using PullRequestReviewer.Agents;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.GitHub;
 using PullRequestReviewer.Tunnels;
+using ReactiveUI.Binding.Observables;
 
 namespace PullRequestReviewer.Web.ViewModels;
 
@@ -257,15 +258,23 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
         }
 
         return pr is not null
-            || (int.TryParse(manualText?.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var num) && num > 0);
+            || (int.TryParse(manualText.Trim(), NumberStyles.None, CultureInfo.InvariantCulture, out var num) && num > 0);
     }
+
+    /// <summary>Watches one property: its value now, then its new value after each change, skipping repeats.</summary>
+    /// <typeparam name="T">Property type.</typeparam>
+    /// <param name="propertyName">Property name, as raised in change notifications.</param>
+    /// <param name="read">Reads the property.</param>
+    /// <returns>Observable of the property's values.</returns>
+    private PropertyObservable<T> Watch<T>(string propertyName, Func<ReviewStudioViewModel, T> read) =>
+        new(this, propertyName, source => read((ReviewStudioViewModel)source), distinctUntilChanged: true);
 
     /// <summary>Wires commands and observable subscriptions after object construction completes.</summary>
     private void WireReactivePipelines()
     {
-        var queryStream = this.WhenAnyValue(
-            static x => x.SearchQuery,
-            static x => x.SelectedOwner,
+        var queryStream = CombineLatestObservable.Create(
+            Watch(nameof(SearchQuery), static x => x.SearchQuery),
+            Watch(nameof(SelectedOwner), static x => x.SelectedOwner),
             static (q, owner) => (Query: q ?? string.Empty, Owner: owner));
 
         _subscriptions.Add(_repositoryIndex
@@ -276,21 +285,21 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
                 MatchingRepositories = FilterRepositories(repos);
             }));
 
-        _subscriptions.Add(this.WhenAnyValue(static x => x.Requester).Subscribe(_ =>
+        _subscriptions.Add(Watch(nameof(Requester), static x => x.Requester).Subscribe(_ =>
         {
             MatchingRepositories = FilterRepositories(_allMatches);
             ApplyRuns(_allRuns);
             this.RaisePropertyChanged(nameof(IsOwner));
         }));
 
-        _subscriptions.Add(this.WhenAnyValue(static x => x.SearchQuery)
+        _subscriptions.Add(Watch(nameof(SearchQuery), static x => x.SearchQuery)
             .Subscribe(q => DirectTarget = RepositoryMatcher.TryParsePullRequest(q, out var parsed) ? parsed : null));
 
-        var canStartStream = this.WhenAnyValue(
-                static x => x.DirectTarget,
-                static x => x.SelectedRepository,
-                static x => x.SelectedPullRequest,
-                static x => x.ManualPullNumber,
+        var canStartStream = CombineLatestObservable.Create(
+                Watch(nameof(DirectTarget), static x => x.DirectTarget),
+                Watch(nameof(SelectedRepository), static x => x.SelectedRepository),
+                Watch(nameof(SelectedPullRequest), static x => x.SelectedPullRequest),
+                Watch(nameof(ManualPullNumber), static x => x.ManualPullNumber),
                 CanResolveTarget)
             .DistinctUntilChanged();
 
@@ -305,7 +314,7 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
     private void WireCommands(IObservable<bool> canStartStream)
     {
         // Only the owner may spend GitHub API calls on a full sync; collaborators see the owner's last sync.
-        SyncRepositoriesCommand = ReactiveCommand.CreateFromTask(SyncRepositoriesCoreAsync, this.WhenAnyValue(static x => x.IsOwner));
+        SyncRepositoriesCommand = ReactiveCommand.CreateFromTask(SyncRepositoriesCoreAsync, Watch(nameof(IsOwner), static x => x.IsOwner));
         SelectRepositoryCommand = ReactiveCommand.CreateFromTask<GitHubRepository, IReadOnlyList<GitHubPullRequest>>(SelectRepositoryCoreAsync);
         SelectPullRequestCommand = ReactiveCommand.Create<GitHubPullRequest>(pr =>
         {
@@ -341,7 +350,7 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
 
         _subscriptions.Add(_tunnelHost.Status.Subscribe(status => TunnelStatus = status));
 
-        _subscriptions.Add(this.WhenAnyValue(static x => x.SelectedRun).Subscribe(AttachSelectedRunStream));
+        _subscriptions.Add(Watch(nameof(SelectedRun), static x => x.SelectedRun).Subscribe(AttachSelectedRunStream));
         _subscriptions.Add(_dispatcher.Runs.Subscribe(ApplyRuns));
         _subscriptions.Add(_dispatcher.RunUpdated.Subscribe(_ => this.RaisePropertyChanged(nameof(Runs))));
     }

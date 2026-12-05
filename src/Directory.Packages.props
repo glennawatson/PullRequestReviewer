@@ -25,6 +25,8 @@
 
   <ItemGroup Label="Testing">
     <PackageVersion Include="TUnit" Version="$(TUnitVersion)" />
+    <PackageVersion Include="bunit" Version="2.15.2" />
+    <PackageVersion Include="CsCheck" Version="5.0.2" />
     <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
   </ItemGroup>
 

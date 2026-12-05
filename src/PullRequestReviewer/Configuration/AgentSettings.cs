@@ -14,6 +14,11 @@ namespace PullRequestReviewer.Configuration;
 /// <param name="ExtraArguments">Optional extra command-line flags appended before the prompt.</param>
 /// <param name="TimeoutMinutes">Timeout in minutes for a single review run.</param>
 /// <param name="Container">Optional settings that run the agent in its own container; <see langword="null"/> runs it on the host.</param>
+/// <param name="Effort">How hard the agent thinks; <see cref="ReviewEffort.AgentDefault"/> adds no option.</param>
+/// <param name="FallbackModel">Claude Code only: models to try when the main model is busy, comma-separated.</param>
+/// <param name="MaxBudgetUsd">Claude Code only: the most a single review may spend on API calls, in US dollars.</param>
+/// <param name="ReviewInstructions">Extra review guidance from the owner, added to the end of every review prompt.</param>
+/// <param name="LocalModelProvider">Codex only: a local open-source model provider such as <c>ollama</c> or <c>lmstudio</c>.</param>
 [DebuggerDisplay("AgentSettings: {Kind} (Model={Model})")]
 public sealed record AgentSettings(
     AgentKind Kind,
@@ -21,7 +26,12 @@ public sealed record AgentSettings(
     string? Model,
     IReadOnlyList<string> ExtraArguments,
     int TimeoutMinutes,
-    AgentContainerSettings? Container = null)
+    AgentContainerSettings? Container = null,
+    ReviewEffort Effort = ReviewEffort.AgentDefault,
+    string? FallbackModel = null,
+    decimal? MaxBudgetUsd = null,
+    string? ReviewInstructions = null,
+    string? LocalModelProvider = null)
 {
     /// <summary>Default maximum minutes per review run.</summary>
     private const int DefaultTimeoutMinutesValue = 20;

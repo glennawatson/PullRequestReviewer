@@ -140,8 +140,8 @@ public sealed class TunnelHostAndInviteGateTests
         var (defaulted, _) = gate.MintInvite("a", lifetime: null);
         var (capped, _) = gate.MintInvite("b", TimeSpan.FromDays(OverlongInviteDays));
 
-        await Assert.That(defaulted.ExpiresAt!.Value - defaulted.CreatedAt).IsEqualTo(TimeSpan.FromDays(DefaultInviteDays));
-        await Assert.That(capped.ExpiresAt!.Value - capped.CreatedAt).IsEqualTo(InviteGate.MaximumInviteLifetime);
+        await Assert.That(defaulted.ExpiresAt - defaulted.CreatedAt).IsEqualTo(TimeSpan.FromDays(DefaultInviteDays));
+        await Assert.That(capped.ExpiresAt - capped.CreatedAt).IsEqualTo(InviteGate.MaximumInviteLifetime);
     }
 
     /// <summary>Verifies signing out ends that session on the server while other sessions from the invite keep working.</summary>

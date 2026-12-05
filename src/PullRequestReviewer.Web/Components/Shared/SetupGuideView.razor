@@ -1,0 +1,22 @@
+<nav class="setup-guide" aria-label="Setup guide">
+    <h2 class="setup-guide-title">Setup guide</h2>
+    <ol class="setup-steps">
+        @for (var i = 0; i < Steps.Count; i++)
+        {
+            var step = Steps[i];
+            <li class="setup-step @(step.IsDone ? "setup-step-done" : string.Empty)">
+                <a href="admin#@step.Anchor" class="setup-step-link">
+                    <span class="setup-step-mark" aria-hidden="true">@StepMark(step, i)</span>
+                    <span class="setup-step-text">
+                        <strong>@step.Title</strong>
+                        @if (step.IsOptional)
+                        {
+                            <span class="setup-step-optional">optional</span>
+                        }
+                        <span class="setup-step-hint">@step.Hint</span>
+                    </span>
+                </a>
+            </li>
+        }
+    </ol>
+</nav>

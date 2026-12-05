@@ -12,7 +12,7 @@ namespace PullRequestReviewer.Tests.GitHub;
 
 /// <summary>Tests for <see cref="RepositoryMatcher"/> and <see cref="RepositoryIndex"/> reactive streams.</summary>
 [DebuggerDisplay("RepositoryMatcherTests")]
-public sealed class RepositoryMatcherTests
+public sealed partial class RepositoryMatcherTests
 {
     /// <summary>Quiet window in milliseconds used for the typeahead test.</summary>
     private const int QuietWindowMilliseconds = 5;
@@ -61,6 +61,26 @@ public sealed class RepositoryMatcherTests
 
         await Assert.That(parsed).IsTrue();
         await Assert.That(target).IsEqualTo(expected);
+    }
+
+    /// <summary>Verifies a pull request URL or shorthand whose owner or repository is not a valid name is refused.</summary>
+    /// <param name="input">Pull request reference.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("https://github.com/%20/ReactiveUI/pull/7")]
+    [Arguments("https://github.com/reactiveui/..git/pull/7")]
+    [Arguments("https://github.com/-reactiveui/ReactiveUI/pull/7")]
+    [Arguments("react ui/ReactiveUI#7")]
+    [Arguments("reactiveui/Reactive$UI#7")]
+    [Arguments("reactiveui/ReactiveUI/extra#7")]
+    [Arguments("\\\\‮\\\\~")]
+    [Arguments("ftp://github.com/reactiveui/ReactiveUI/pull/7")]
+    public async Task TryParsePullRequest_InvalidName_IsRefused(string input)
+    {
+        var parsed = RepositoryMatcher.TryParsePullRequest(input, out var target);
+
+        await Assert.That(parsed).IsFalse();
+        await Assert.That(target).IsNull();
     }
 
     /// <summary>Verifies <see cref="RepositoryIndex.CreateTypeaheadStream"/> emits filtered repositories as queries arrive.</summary>

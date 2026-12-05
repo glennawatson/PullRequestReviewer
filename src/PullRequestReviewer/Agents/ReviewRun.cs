@@ -87,8 +87,8 @@ public sealed class ReviewRun : IDisposable
     /// <summary>Gets the failure message when <see cref="Status"/> is <see cref="ReviewRunStatus.Failed"/>.</summary>
     public string? ErrorMessage { get; private set; }
 
-    /// <summary>Gets the current status snapshot.</summary>
-    public ReviewRunStatus Status => _status.Value;
+    /// <summary>Gets the current status snapshot; a disposed run was cancelled, so it reports <see cref="ReviewRunStatus.Canceled"/>.</summary>
+    public ReviewRunStatus Status => Volatile.Read(ref _disposed) == 0 ? _status.Value : ReviewRunStatus.Canceled;
 
     /// <summary>Gets an observable stream emitting the current status and every transition.</summary>
     public IObservable<ReviewRunStatus> StatusChanged => _status;

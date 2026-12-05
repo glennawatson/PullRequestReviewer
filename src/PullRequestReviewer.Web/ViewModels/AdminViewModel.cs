@@ -11,12 +11,14 @@ using PullRequestReviewer.Execution;
 using PullRequestReviewer.GitHub;
 using PullRequestReviewer.Security;
 using PullRequestReviewer.Tunnels;
+using PullRequestReviewer.Web.Models;
 using PullRequestReviewer.Web.Security;
+using ReactiveUI.Binding.Observables;
 
 namespace PullRequestReviewer.Web.ViewModels;
 
 /// <summary>ReactiveUI view model for owner-only Admin Mode: what may be reviewed, the coding agent, tunnels, invites and the audit log.</summary>
-[DebuggerDisplay("AdminViewModel: Owners={AllowedOwners.Count}, Agent={AgentKind}, Tunnel={TunnelKind}")]
+[DebuggerDisplay("AdminViewModel: Owners={AllowedOwners.Count}, Agent={Agent.Kind}, Tunnel={TunnelKind}")]
 public sealed partial class AdminViewModel : ReactiveObject, IDisposable
 {
     /// <summary>Maximum tunnel log lines buffered in Admin Mode.</summary>
@@ -134,57 +136,8 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     [Reactive]
     public partial string GitHubToken { get; set; } = string.Empty;
 
-    /// <summary>Gets or sets the selected coding CLI agent family.</summary>
-    [Reactive]
-    public partial AgentKind AgentKind { get; set; } = AgentKind.ClaudeCode;
-
-    /// <summary>Gets or sets the optional model identifier passed to the agent.</summary>
-    [Reactive]
-    public partial string AgentModel { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the optional explicit executable path for the coding agent.</summary>
-    [Reactive]
-    public partial string AgentExecutablePath { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets whitespace-separated extra CLI flags passed to the coding agent.</summary>
-    [Reactive]
-    public partial string AgentExtraArgsText { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the per-review timeout in minutes.</summary>
-    [Reactive]
-    public partial int AgentTimeoutMinutes { get; set; } = AgentSettings.DefaultTimeoutMinutes;
-
-    /// <summary>Gets or sets a value indicating whether each review runs the agent in its own container.</summary>
-    [Reactive]
-    public partial bool ContainerEnabled { get; set; }
-
-    /// <summary>Gets or sets the Docker-compatible container CLI.</summary>
-    [Reactive]
-    public partial string ContainerEngine { get; set; } = AgentContainerSettings.Default.Engine;
-
-    /// <summary>Gets or sets the agent image.</summary>
-    [Reactive]
-    public partial string ContainerImage { get; set; } = AgentContainerSettings.Default.Image;
-
-    /// <summary>Gets or sets the optional container network.</summary>
-    [Reactive]
-    public partial string ContainerNetwork { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the optional egress proxy URL.</summary>
-    [Reactive]
-    public partial string ContainerProxy { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the optional sign-in volume.</summary>
-    [Reactive]
-    public partial string ContainerHomeVolume { get; set; } = string.Empty;
-
-    /// <summary>Gets or sets the container memory limit in megabytes.</summary>
-    [Reactive]
-    public partial int ContainerMemoryMegabytes { get; set; } = AgentContainerSettings.DefaultMemoryMegabytes;
-
-    /// <summary>Gets or sets the container process limit.</summary>
-    [Reactive]
-    public partial int ContainerMaxProcesses { get; set; } = AgentContainerSettings.DefaultMaxProcesses;
+    /// <summary>Gets the coding agent and review sandbox settings.</summary>
+    public AgentSetupViewModel Agent { get; } = new();
 
     /// <summary>Gets or sets a value indicating whether the selected coding agent binary is detected on disk.</summary>
     [Reactive]
@@ -353,13 +306,7 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
             AllowGuestPrivateRepositories = AllowGuestPrivateRepositories,
             LocalLocations = [.. LocalLocations],
             GitHubToken = NullIfBlank(GitHubToken),
-            Agent = new(
-                AgentKind,
-                NullIfBlank(AgentExecutablePath),
-                NullIfBlank(AgentModel),
-                SplitTokens(AgentExtraArgsText, ' '),
-                Math.Max(1, AgentTimeoutMinutes),
-                BuildContainerSettings()),
+            Agent = Agent.Build(),
             Tunnel = new(
                 TunnelKind,
                 NullIfBlank(PublicBaseUrl),
@@ -372,6 +319,62 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
                 NullIfBlank(DevTunnelOrganization),
                 DevTunnelUseGitHubLogin),
         };
+
+    /// <summary>Builds the setup guide shown at the top of Admin, from what is saved and running now.</summary>
+    /// <returns>Steps in the order a new owner should do them.</returns>
+    public IReadOnlyList<SetupStep> BuildSetupSteps()
+    {
+        var hasScope = AllowedOwners.Count > 0 || AllowedRepositories.Count > 0;
+        var sandboxed = Agent.ContainerEnabled;
+        return
+        [
+            new(
+                "Choose what can be reviewed",
+                hasScope ? "Done. Only the listed organisations and repositories can be reviewed." : "Add an organisation or a repository, then save.",
+                "section-scope",
+                hasScope,
+                IsOptional: false),
+            new(
+                "Pick a coding agent",
+                DescribeAgentStep(),
+                "section-agent",
+                IsSelectedAgentInstalled,
+                IsOptional: false),
+            new(
+                "Isolate each review",
+                sandboxed ? "Each review runs in a fresh, locked-down container." : "Recommended: turn on the review sandbox so each review gets its own container.",
+                "section-sandbox",
+                sandboxed,
+                IsOptional: false),
+            new(
+                "Share with collaborators",
+                TunnelStatus.IsOpen ? "The tunnel is open." : "Optional: open a tunnel when someone else needs to ask for a review.",
+                "section-sharing",
+                TunnelStatus.IsOpen,
+                IsOptional: true),
+            new(
+                "Invite someone",
+                Invites.Count > 0 ? "Invites are active. Revoke them when they are no longer needed." : "Optional: create an invite link for each collaborator.",
+                "section-invites",
+                Invites.Count > 0,
+                IsOptional: true),
+        ];
+    }
+
+    /// <summary>Describes the coding agent step of the setup guide.</summary>
+    /// <returns>What is ready, or what to install.</returns>
+    public string DescribeAgentStep()
+    {
+        var name = AgentLabels.For(Agent.Kind);
+        if (IsSelectedAgentInstalled)
+        {
+            return Agent.ContainerEnabled ? $"{name} runs from the container image; the container CLI is installed." : $"{name} is installed.";
+        }
+
+        return Agent.ContainerEnabled
+            ? $"Install the container CLI '{Agent.Engine}', or change it in Review sandbox."
+            : $"Install {name}, or turn on the review sandbox and use an agent image.";
+    }
 
     /// <inheritdoc />
     public void Dispose()
@@ -389,22 +392,6 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     /// <returns>Trimmed string or <see langword="null"/>.</returns>
     private static string? NullIfBlank(string? value) =>
         string.IsNullOrWhiteSpace(value) ? null : value.Trim();
-
-    /// <summary>Checks container settings before they are saved.</summary>
-    /// <param name="container">Container settings.</param>
-    /// <returns>The problem, or <see langword="null"/> when the settings are safe.</returns>
-    private static string? TryDescribeContainerProblem(AgentContainerSettings container)
-    {
-        try
-        {
-            AgentContainerCommand.Validate(container);
-            return null;
-        }
-        catch (ArgumentException ex)
-        {
-            return ex.Message;
-        }
-    }
 
     /// <summary>Splits delimited text into trimmed non-empty tokens.</summary>
     /// <param name="raw">Delimited text.</param>
@@ -473,6 +460,23 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
         return next;
     }
 
+    /// <summary>Groups the agent settings that decide whether the agent can run.</summary>
+    /// <param name="kind">Agent kind.</param>
+    /// <param name="exe">Executable override.</param>
+    /// <param name="inContainer">Whether reviews run in a container.</param>
+    /// <param name="engine">Container CLI.</param>
+    /// <returns>The grouped values.</returns>
+    private static (AgentKind Kind, string Exe, bool InContainer, string Engine) ToAgentState(AgentKind kind, string exe, bool inContainer, string engine) =>
+        (kind, exe, inContainer, engine);
+
+    /// <summary>Watches one <see cref="Agent"/> property: its value now, then its new value after each change, skipping repeats.</summary>
+    /// <typeparam name="T">Property type.</typeparam>
+    /// <param name="propertyName">Property name, as raised in change notifications.</param>
+    /// <param name="read">Reads the property.</param>
+    /// <returns>Observable of the property's values.</returns>
+    private PropertyObservable<T> WatchAgent<T>(string propertyName, Func<AgentSetupViewModel, T> read) =>
+        new(Agent, propertyName, source => read((AgentSetupViewModel)source), distinctUntilChanged: true);
+
     /// <summary>Wires reactive commands and service observables.</summary>
     private void WireReactivePipelines()
     {
@@ -497,12 +501,17 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
         _subscriptions.Add(_inviteGate.Invites.Subscribe(list => Invites = list));
         _subscriptions.Add(_auditLog.Entries.Subscribe(AppendAuditEntry));
 
-        _subscriptions.Add(this.WhenAnyValue(
-                static x => x.AgentKind,
-                static x => x.AgentExecutablePath,
-                static x => x.ContainerEnabled,
-                static x => x.ContainerEngine,
-                static (kind, exe, inContainer, engine) => (Kind: kind, Exe: exe, InContainer: inContainer, Engine: engine))
+        // Agent settings live in their own view model; re-announce them so the Admin page and setup guide refresh.
+        _subscriptions.Add(Agent.Changed.Subscribe(_ => this.RaisePropertyChanged(nameof(Agent))));
+
+        // Agent never changes, so its own properties are watched directly.
+        var agentState = CombineLatestObservable.Create(
+            WatchAgent(nameof(AgentSetupViewModel.Kind), static a => a.Kind),
+            WatchAgent(nameof(AgentSetupViewModel.ExecutablePath), static a => a.ExecutablePath),
+            WatchAgent(nameof(AgentSetupViewModel.ContainerEnabled), static a => a.ContainerEnabled),
+            WatchAgent(nameof(AgentSetupViewModel.Engine), static a => a.Engine),
+            ToAgentState);
+        _subscriptions.Add(agentState
             .Subscribe(state => IsSelectedAgentInstalled = _dispatcher.IsAgentInstalled(
                 state.Kind,
                 AgentSettings.Default with
@@ -540,43 +549,9 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
         AllowGuestPrivateRepositories = settings.AllowGuestPrivateRepositories;
         LocalLocations = [.. settings.LocalLocations];
         GitHubToken = settings.GitHubToken ?? string.Empty;
-        LoadAgentSettings(settings.Agent);
+        Agent.Load(settings.Agent);
         LoadTunnelSettings(settings.Tunnel);
     }
-
-    /// <summary>Populates coding agent fields from <paramref name="agent"/>.</summary>
-    /// <param name="agent">Agent settings.</param>
-    private void LoadAgentSettings(AgentSettings agent)
-    {
-        AgentKind = agent.Kind;
-        AgentModel = agent.Model ?? string.Empty;
-        AgentExecutablePath = agent.ExecutablePath ?? string.Empty;
-        AgentExtraArgsText = string.Join(' ', agent.ExtraArguments);
-        AgentTimeoutMinutes = agent.TimeoutMinutes;
-
-        var container = agent.Container ?? AgentContainerSettings.Default;
-        ContainerEnabled = container.Enabled;
-        ContainerEngine = container.Engine;
-        ContainerImage = container.Image;
-        ContainerNetwork = container.Network ?? string.Empty;
-        ContainerProxy = container.HttpsProxy ?? string.Empty;
-        ContainerHomeVolume = container.HomeVolume ?? string.Empty;
-        ContainerMemoryMegabytes = container.MemoryMegabytes;
-        ContainerMaxProcesses = container.MaxProcesses;
-    }
-
-    /// <summary>Builds container settings from the form.</summary>
-    /// <returns>Container settings.</returns>
-    private AgentContainerSettings BuildContainerSettings() =>
-        new(
-            ContainerEnabled,
-            NullIfBlank(ContainerEngine) ?? AgentContainerSettings.Default.Engine,
-            NullIfBlank(ContainerImage) ?? AgentContainerSettings.Default.Image,
-            NullIfBlank(ContainerNetwork),
-            NullIfBlank(ContainerProxy),
-            NullIfBlank(ContainerHomeVolume),
-            ContainerMemoryMegabytes,
-            ContainerMaxProcesses);
 
     /// <summary>Populates tunnel fields from <paramref name="tunnel"/>.</summary>
     /// <param name="tunnel">Tunnel settings.</param>
@@ -630,14 +605,16 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     {
         var target = NewLocationTarget.Trim();
         var path = NewLocationPath.Trim();
-        if (target.Length == 0 || path.Length == 0)
+        if (ReviewerSettingsValidator.DescribeLocalFolderProblem(target, path) is { } problem)
         {
+            SetError(problem);
             return;
         }
 
         LocalLocations = [.. LocalLocations, new(target, path)];
         NewLocationTarget = string.Empty;
         NewLocationPath = string.Empty;
+        ClearStatus();
     }
 
     /// <summary>Removes <paramref name="location"/> from <see cref="LocalLocations"/>.</summary>
@@ -661,9 +638,15 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     /// <returns>Saved settings snapshot.</returns>
     private async Task<ReviewerSettings> SaveSettingsCoreAsync(CancellationToken cancellationToken)
     {
-        if (ContainerEnabled && TryDescribeContainerProblem(BuildContainerSettings()) is { } problem)
+        if (Agent.DescribeProblem() is { } problem)
         {
-            SetError($"Container settings were not saved: {problem}");
+            SetError($"Agent settings were not saved: {problem}");
+            return _settingsStore.Current;
+        }
+
+        if (ReviewerSettingsValidator.DescribeProblem(BuildSettingsSnapshot()) is { } settingsProblem)
+        {
+            SetError($"Settings were not saved: {settingsProblem}");
             return _settingsStore.Current;
         }
 

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace PullRequestReviewer.Execution;
@@ -44,10 +45,7 @@ public sealed class SystemProcessRunner : IProcessRunner
         }
         finally
         {
-            if (!process.HasExited)
-            {
-                KillSafe(process);
-            }
+            KillSafe(process);
         }
 
         await Task.WhenAll(outPump, errPump).ConfigureAwait(false);
@@ -110,8 +108,9 @@ public sealed class SystemProcessRunner : IProcessRunner
             }
         }
 
-        var process = Process.Start(info)
-            ?? throw new InvalidOperationException($"Failed to start process '{spec.FileName}'.");
+        // Start throws when the program cannot be started; with shell execute off it never returns without a process.
+        var process = new Process { StartInfo = info };
+        _ = process.Start();
 
         // Children never read input from the server's own terminal; an empty, closed stdin makes CLIs that
         // wait for piped input continue straight away.
@@ -135,8 +134,9 @@ public sealed class SystemProcessRunner : IProcessRunner
         var line = new StringBuilder();
         var lineTruncated = false;
 
-        while (!cancellationToken.IsCancellationRequested)
+        while (true)
         {
+            cancellationToken.ThrowIfCancellationRequested();
             var read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
             if (read == 0)
             {
@@ -221,26 +221,17 @@ public sealed class SystemProcessRunner : IProcessRunner
     {
 #if NET11_0_OR_GREATER
         var status = await process.WaitForExitStatusAsync(cancellationToken).ConfigureAwait(false);
-        return status is { Signal: null, ExitCode: int code } ? code : SignalExitCode;
+        return status.Signal is null ? status.ExitCode : SignalExitCode;
 #else
         await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
         return process.ExitCode;
 #endif
     }
 
-    /// <summary>Terminates a process tree while ignoring already-exited races.</summary>
+    /// <summary>Terminates a process tree; a process that has already exited is left alone, as <see cref="Process.Kill(bool)"/> does nothing for it.</summary>
     /// <param name="process">Target process.</param>
-    private static void KillSafe(Process process)
-    {
-        try
-        {
-            process.Kill(entireProcessTree: true);
-        }
-        catch (InvalidOperationException)
-        {
-            // Process exited concurrently.
-        }
-    }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void KillSafe(Process process) => process.Kill(entireProcessTree: true);
 
     /// <summary>Manages lifetime and background stream pumps for a long-running process.</summary>
     private sealed class RunningProcessHandle : IRunningProcess
@@ -275,21 +266,12 @@ public sealed class SystemProcessRunner : IProcessRunner
         /// <inheritdoc />
         public async ValueTask StopAsync(CancellationToken cancellationToken)
         {
-            if (!_process.HasExited)
-            {
-                KillSafe(_process);
-                await _process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            }
+            KillSafe(_process);
+            await _process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
 
+            // The pumps end with a cancellation error once cancelled, which is the expected way to stop them.
             await _pumpCts.CancelAsync().ConfigureAwait(false);
-            try
-            {
-                await _pumps.ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                // Expected when stopping stream pumps.
-            }
+            await _pumps.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
         }
 
         /// <inheritdoc />

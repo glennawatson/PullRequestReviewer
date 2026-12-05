@@ -6,6 +6,7 @@ using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Text;
+using PullRequestReviewer.Execution;
 
 namespace PullRequestReviewer.GitHub;
 
@@ -169,7 +170,8 @@ public static class RepositoryMatcher
     private static bool TryParsePullRequestUri(string trimmed, [NotNullWhen(true)] out PullRequestTarget? target)
     {
         target = null;
-        if (!Uri.TryCreate(trimmed, UriKind.Absolute, out var uri)
+
+        if (!WebUriParser.TryParse(trimmed, out var uri)
             || !string.Equals(uri.Host, "github.com", StringComparison.OrdinalIgnoreCase))
         {
             return false;
@@ -177,6 +179,8 @@ public static class RepositoryMatcher
 
         var parts = uri.AbsolutePath.Split('/', StringSplitOptions.RemoveEmptyEntries);
         if (parts.Length < MinPullRequestUrlSegments
+            || !PullRequestTarget.IsValidSegment(parts[0])
+            || !PullRequestTarget.IsValidSegment(parts[1])
             || !string.Equals(parts[PullKeywordSegmentIndex], "pull", StringComparison.OrdinalIgnoreCase)
             || !int.TryParse(parts[PullNumberSegmentIndex], NumberStyles.None, CultureInfo.InvariantCulture, out var urlNumber)
             || urlNumber <= 0)
@@ -208,12 +212,17 @@ public static class RepositoryMatcher
             return false;
         }
 
-        if (!int.TryParse(trimmed[(hashIdx + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var pullNumber) || pullNumber <= 0)
+        var owner = slug[..slashIdx].Trim();
+        var repo = slug[(slashIdx + 1)..].Trim();
+        if (!PullRequestTarget.IsValidSegment(owner)
+            || !PullRequestTarget.IsValidSegment(repo)
+            || !int.TryParse(trimmed[(hashIdx + 1)..], NumberStyles.None, CultureInfo.InvariantCulture, out var pullNumber)
+            || pullNumber <= 0)
         {
             return false;
         }
 
-        target = new(slug[..slashIdx].Trim(), slug[(slashIdx + 1)..].Trim(), pullNumber);
+        target = new(owner, repo, pullNumber);
         return true;
     }
 

@@ -18,11 +18,5 @@ public partial class OwnerFilterStrip : ReactiveComponentBase<ReviewStudioViewMo
 
     /// <summary>Updates <see cref="ReviewStudioViewModel.SelectedOwner"/>.</summary>
     /// <param name="owner">Selected owner login or <see langword="null"/>.</param>
-    protected void SelectOwner(string? owner)
-    {
-        if (ViewModel is not null)
-        {
-            ViewModel.SelectedOwner = owner;
-        }
-    }
+    protected void SelectOwner(string? owner) => ViewModel!.SelectedOwner = owner;
 }

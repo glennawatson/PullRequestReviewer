@@ -15,11 +15,5 @@ public partial class SelectedRepositoryPullsSubView : ReactiveComponentBase<Revi
     /// <summary>Executes <see cref="ReviewStudioViewModel.SelectPullRequestCommand"/>.</summary>
     /// <param name="pullRequest">Selected pull request.</param>
     /// <returns>A task representing command execution.</returns>
-    protected async Task SelectPullRequestAsync(GitHubPullRequest pullRequest)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.SelectPullRequestCommand.Execute(pullRequest);
-        }
-    }
+    protected async Task SelectPullRequestAsync(GitHubPullRequest pullRequest) => _ = await ViewModel!.SelectPullRequestCommand.Execute(pullRequest);
 }

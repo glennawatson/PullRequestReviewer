@@ -18,9 +18,9 @@
                 <OwnerNavControls />
             }
 
-            @if (IsGuest)
+            @if (Guest is { } guest)
             {
-                <GuestNavControls CallerLabel="@CallerLabel" />
+                <GuestNavControls CallerLabel="@guest.Label" />
             }
         </nav>
     </header>

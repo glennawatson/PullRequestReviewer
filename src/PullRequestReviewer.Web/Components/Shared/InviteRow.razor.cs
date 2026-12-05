@@ -27,9 +27,7 @@ public partial class InviteRow : ComponentBase
     {
         get
         {
-            var expiry = Invite.ExpiresAt is { } exp
-                ? string.Create(CultureInfo.InvariantCulture, $"Expires {exp.ToLocalTime():d MMM yyyy, HH:mm}")
-                : "No expiry";
+            var expiry = string.Create(CultureInfo.InvariantCulture, $"Expires {Invite.ExpiresAt.ToLocalTime():d MMM yyyy, HH:mm}");
             var lastUsed = Invite.LastUsedAt is { } used
                 ? string.Create(CultureInfo.InvariantCulture, $"last sign-in {used.ToLocalTime():d MMM, HH:mm}")
                 : "never used";

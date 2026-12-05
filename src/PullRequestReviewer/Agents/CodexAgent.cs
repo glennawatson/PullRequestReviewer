@@ -19,7 +19,9 @@ public sealed class CodexAgent : ICodingAgent
     private static readonly string[] LockedOptions =
     [
         "--sandbox", "-s", "--cd", "-C", "--output-last-message", "-o", "--config", "-c", "--profile", "-p",
-        "--full-auto", "--add-dir", "--dangerously-bypass-approvals-and-sandbox",
+        "--full-auto", "--add-dir", "--dangerously-bypass-approvals-and-sandbox", "--ignore-rules", "--ignore-user-config",
+        "--ephemeral", "--approve-for-me", "--trust", "--dangerously-bypass-hook-trust", "--enable", "--disable", "--remote",
+        "--remote-auth-token-env", "--worktree",
     ];
 
     /// <inheritdoc />
@@ -55,11 +57,27 @@ public sealed class CodexAgent : ICodingAgent
             "--skip-git-repo-check",
             "--ephemeral",
             "--ignore-user-config",
+
+            // A pull request could ship its own .rules file that loosens which commands Codex may run.
+            "--ignore-rules",
             "--cd", request.WorkingDirectory,
             "--output-last-message", request.ReviewOutputPath,
         };
 
         CliProcessHelpers.AppendOption(args, "--model", settings.Model);
+        if (AgentOptionValues.CodexEffortName(settings.Effort) is { } effort)
+        {
+            args.Add("--config");
+            args.Add($"model_reasoning_effort=\"{effort}\"");
+        }
+
+        if (AgentOptionValues.RequireLocalModelProvider(settings.LocalModelProvider) is { } provider)
+        {
+            args.Add("--oss");
+            args.Add("--local-provider");
+            args.Add(provider);
+        }
+
         args.AddRange(AgentArgumentGuard.RequireSafe(settings.ExtraArguments, LockedOptions));
         args.Add("--");
         args.Add(request.Prompt);

@@ -74,4 +74,26 @@ public sealed class ReviewBodyGuardTests
 
         await Assert.That(body.Length).IsLessThanOrEqualTo(ReviewBodyGuard.MaxBodyChars);
     }
+
+    /// <summary>Verifies missing output is refused.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task BuildPostableBody_NullOutput_Throws() =>
+        await Assert.That(static () => ReviewBodyGuard.BuildPostableBody(null, Requester, AgentName)).Throws<InvalidOperationException>();
+
+    /// <summary>Verifies a token prefix at the very end of the review, with nothing after it, is not a leak.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task FindSecretMarker_PrefixAtEnd_ReturnsNull() =>
+        await Assert.That(ReviewBodyGuard.FindSecretMarker("Tokens start with ghp_")).IsNull();
+
+    /// <summary>Verifies a label made only of Markdown characters falls back to a neutral name.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task BuildPostableBody_LabelOfOnlySymbols_UsesNeutralName()
+    {
+        var body = ReviewBodyGuard.BuildPostableBody("Looks fine.", "[]()@!", AgentName);
+
+        await Assert.That(body).Contains("a collaborator");
+    }
 }

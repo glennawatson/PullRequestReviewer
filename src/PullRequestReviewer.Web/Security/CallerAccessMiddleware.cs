@@ -84,7 +84,7 @@ public sealed class CallerAccessMiddleware
             return;
         }
 
-        var path = context.Request.Path.Value ?? "/";
+        var path = context.Request.Path.HasValue ? context.Request.Path.Value : "/";
         var caller = RequestAccessHelpers.ResolveCaller(context, _inviteGate, _ports);
         context.Items[typeof(RequestCaller)] = caller;
         context.User = RequestAccessHelpers.CreatePrincipal(caller);

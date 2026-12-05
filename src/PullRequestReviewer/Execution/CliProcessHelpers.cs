@@ -2,6 +2,8 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Runtime.CompilerServices;
+
 namespace PullRequestReviewer.Execution;
 
 /// <summary>Static helper methods for resolving CLI binaries, building argument lists and scanning announced HTTPS URLs.</summary>
@@ -33,25 +35,15 @@ public static class CliProcessHelpers
     /// <param name="explicitExecutable">Optional explicit executable path or command override.</param>
     /// <param name="defaultCommand">Default command name when <paramref name="explicitExecutable"/> is blank.</param>
     /// <returns>Resolved executable path when found on disk; otherwise <see langword="null"/>.</returns>
-    public static string? FindExecutable(string? explicitExecutable, string defaultCommand)
-    {
-        var raw = !string.IsNullOrWhiteSpace(explicitExecutable) ? explicitExecutable.Trim() : defaultCommand;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            return null;
-        }
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string? FindExecutable(string? explicitExecutable, string defaultCommand) =>
+        FindExecutable(explicitExecutable, defaultCommand, Environment.GetEnvironmentVariable("PATH"), OperatingSystem.IsWindows());
 
-        if (IsPathWithDirectory(raw))
-        {
-            return File.Exists(raw) ? Path.GetFullPath(raw) : null;
-        }
-
-        var fileName = OperatingSystem.IsWindows() && !raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
-            ? $"{raw}.exe"
-            : raw;
-
-        return SearchPathVariable(fileName) ?? SearchCommonDirectories(fileName);
-    }
+    /// <summary>Gets the full path of <paramref name="command"/> when it is installed, or the bare name so the OS can report it missing.</summary>
+    /// <param name="command">Command name such as <c>cloudflared</c>.</param>
+    /// <returns>Command to start.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string ResolveCommand(string command) => ChooseCommand(FindExecutable(explicitExecutable: null, command), command);
 
     /// <summary>Returns the trimmed explicit executable override when set, or <paramref name="defaultCommand"/>.</summary>
     /// <param name="explicitExecutable">Optional explicit executable override.</param>
@@ -97,25 +89,6 @@ public static class CliProcessHelpers
         }
 
         return trimmed;
-    }
-
-    /// <summary>Appends all non-whitespace entries from <paramref name="extraArguments"/> to <paramref name="arguments"/>.</summary>
-    /// <param name="arguments">Destination argument list.</param>
-    /// <param name="extraArguments">Extra user-supplied CLI flags.</param>
-    public static void AppendAll(List<string> arguments, IReadOnlyList<string> extraArguments)
-    {
-        ArgumentNullException.ThrowIfNull(arguments);
-        ArgumentNullException.ThrowIfNull(extraArguments);
-
-        foreach (var item in extraArguments)
-        {
-            if (string.IsNullOrWhiteSpace(item))
-            {
-                continue;
-            }
-
-            arguments.Add(item.Trim());
-        }
     }
 
     /// <summary>Builds non-interactive Git and GitHub CLI environment variables.</summary>
@@ -211,6 +184,55 @@ public static class CliProcessHelpers
         return null;
     }
 
+    /// <summary>Resolves an explicit executable path or searches <paramref name="pathVariable"/> and the common binary folders for the platform.</summary>
+    /// <param name="explicitExecutable">Optional explicit executable path or command override.</param>
+    /// <param name="defaultCommand">Default command name when <paramref name="explicitExecutable"/> is blank.</param>
+    /// <param name="pathVariable">Value of <c>PATH</c>.</param>
+    /// <param name="isWindows">Whether to search as Windows does, adding <c>.exe</c> and using Windows folders.</param>
+    /// <returns>Resolved executable path when found on disk; otherwise <see langword="null"/>.</returns>
+    internal static string? FindExecutable(string? explicitExecutable, string defaultCommand, string? pathVariable, bool isWindows)
+    {
+        var raw = !string.IsNullOrWhiteSpace(explicitExecutable) ? explicitExecutable.Trim() : defaultCommand;
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return null;
+        }
+
+        if (IsPathWithDirectory(raw))
+        {
+            return File.Exists(raw) ? Path.GetFullPath(raw) : null;
+        }
+
+        var fileName = isWindows && !raw.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
+            ? $"{raw}.exe"
+            : raw;
+
+        var pathFolders = string.IsNullOrWhiteSpace(pathVariable)
+            ? []
+            : pathVariable.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        return SearchFolders(pathFolders, fileName) ?? SearchFolders(CommonBinaryFolders(isWindows), fileName);
+    }
+
+    /// <summary>Lists the user-local and system binary folders where coding and tunnel CLIs are usually installed.</summary>
+    /// <param name="isWindows">Whether to list the Windows folders.</param>
+    /// <returns>Folders to search.</returns>
+    internal static string[] CommonBinaryFolders(bool isWindows)
+    {
+        if (isWindows)
+        {
+            var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+            return
+            [
+                Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Microsoft", "WinGet", "Links"),
+                Path.Combine(programFiles, "cloudflared"),
+                Path.Combine(programFiles, "Tailscale"),
+            ];
+        }
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        return [Path.Combine(home, ".local", "bin"), Path.Combine(home, "bin"), "/usr/local/bin", "/opt/homebrew/bin", "/usr/bin"];
+    }
+
     /// <summary>Measures contiguous non-whitespace, non-quote characters from the start of <paramref name="span"/>.</summary>
     /// <param name="span">Input character slice.</param>
     /// <returns>Token character count.</returns>
@@ -236,80 +258,18 @@ public static class CliProcessHelpers
         || value.Contains(Path.DirectorySeparatorChar, StringComparison.Ordinal)
         || value.Contains(Path.AltDirectorySeparatorChar, StringComparison.Ordinal);
 
-    /// <summary>Searches <c>PATH</c> entries for <paramref name="fileName"/>.</summary>
+    /// <summary>Searches <paramref name="folders"/> for <paramref name="fileName"/>.</summary>
+    /// <param name="folders">Folders to search, in order.</param>
     /// <param name="fileName">Executable file name.</param>
-    /// <returns>Full path if found; otherwise <see langword="null"/>.</returns>
-    private static string? SearchPathVariable(string fileName)
+    /// <returns>Full path of the first match; otherwise <see langword="null"/>.</returns>
+    private static string? SearchFolders(string[] folders, string fileName)
     {
-        var pathEnv = Environment.GetEnvironmentVariable("PATH");
-        if (string.IsNullOrWhiteSpace(pathEnv))
+        foreach (var folder in folders)
         {
-            return null;
-        }
-
-        foreach (var dir in pathEnv.Split(Path.PathSeparator, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            try
-            {
-                var candidate = Path.Combine(dir, fileName);
-                if (File.Exists(candidate))
-                {
-                    return Path.GetFullPath(candidate);
-                }
-            }
-            catch (ArgumentException)
-            {
-                // Ignore invalid PATH segments.
-            }
-        }
-
-        return null;
-    }
-
-    /// <summary>Searches standard user-local and system binary folders on Windows, Linux and macOS.</summary>
-    /// <param name="fileName">Executable file name.</param>
-    /// <returns>Full path if found; otherwise <see langword="null"/>.</returns>
-    private static string? SearchCommonDirectories(string fileName)
-    {
-        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        ReadOnlySpan<string> unixDirs =
-        [
-            Path.Combine(home, ".local", "bin"),
-            Path.Combine(home, "bin"),
-            "/usr/local/bin",
-            "/opt/homebrew/bin",
-            "/usr/bin",
-        ];
-
-        if (!OperatingSystem.IsWindows())
-        {
-            foreach (var dir in unixDirs)
-            {
-                var candidate = Path.Combine(dir, fileName);
-                if (File.Exists(candidate))
-                {
-                    return candidate;
-                }
-            }
-
-            return null;
-        }
-
-        var localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-        var programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
-        ReadOnlySpan<string> winDirs =
-        [
-            Path.Combine(localAppData, "Microsoft", "WinGet", "Links"),
-            Path.Combine(programFiles, "cloudflared"),
-            Path.Combine(programFiles, "Tailscale"),
-        ];
-
-        foreach (var dir in winDirs)
-        {
-            var candidate = Path.Combine(dir, fileName);
+            var candidate = Path.Combine(folder, fileName);
             if (File.Exists(candidate))
             {
-                return candidate;
+                return Path.GetFullPath(candidate);
             }
         }
 

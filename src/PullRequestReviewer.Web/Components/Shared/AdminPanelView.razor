@@ -9,10 +9,12 @@
         </div>
     }
 
+    <SetupGuideView Steps="ViewModel.BuildSetupSteps()" />
+
     <div class="admin-grid">
-        <section class="card">
+        <section class="card" id="section-scope">
             <div class="card-header">
-                <h2 class="card-title">What can be reviewed</h2>
+                <h2 class="card-title"><span class="step">1</span> What can be reviewed</h2>
                 <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save</button>
             </div>
             <p class="muted">Only repositories listed here can be reviewed, by you or by collaborators.</p>
@@ -75,109 +77,33 @@
             </details>
         </section>
 
-        <section class="card">
+        <section class="card" id="section-agent">
             <div class="card-header">
-                <h2 class="card-title">Coding agent</h2>
-                <span class="badge @(ViewModel.IsSelectedAgentInstalled ? "badge-live" : "badge-warn")">
-                    @(ViewModel.IsSelectedAgentInstalled ? (ViewModel.ContainerEnabled ? "Container CLI found" : "Installed") : "Not found")
-                </span>
+                <h2 class="card-title"><span class="step">2</span> Coding agent</h2>
+                <span class="badge @(ViewModel.IsSelectedAgentInstalled ? "badge-live" : "badge-warn")">@InstalledBadgeText()</span>
             </div>
-            <p class="muted">The agent runs with read-only tools on a fresh checkout. It never gets your GitHub token; the app posts the review itself.</p>
+            <p class="muted">The AI that reads the pull request. It only gets read-only tools and never sees your GitHub token; the app posts the review itself.</p>
 
-            <div class="field">
-                <label for="agent-kind">Agent</label>
-                <select id="agent-kind" @bind="ViewModel.AgentKind">
-                    <option value="@AgentKind.ClaudeCode">Claude Code (claude)</option>
-                    <option value="@AgentKind.Codex">OpenAI Codex CLI (codex)</option>
-                    <option value="@AgentKind.Antigravity">Google Antigravity CLI (agy)</option>
-                </select>
-            </div>
-
-            <div class="field-row">
-                <div class="field">
-                    <label for="agent-model">Model</label>
-                    <input id="agent-model" type="text" placeholder="CLI default" @bind="ViewModel.AgentModel" />
-                </div>
-                <div class="field field-narrow">
-                    <label for="agent-timeout">Timeout (min)</label>
-                    <input id="agent-timeout" type="number" min="1" max="180" @bind="ViewModel.AgentTimeoutMinutes" />
-                </div>
-            </div>
-
-            <details class="disclosure">
-                <summary>Advanced</summary>
-                <div class="field">
-                    <label for="agent-exe">Executable path</label>
-                    <input id="agent-exe" type="text" placeholder="Found on PATH" @bind="ViewModel.AgentExecutablePath" />
-                </div>
-                <div class="field">
-                    <label for="agent-args">Extra arguments</label>
-                    <input id="agent-args" type="text" placeholder="Flags that would loosen the read-only sandbox are refused" @bind="ViewModel.AgentExtraArgsText" />
-                </div>
-            </details>
-
-            <label class="toggle">
-                <input type="checkbox" @bind="ViewModel.ContainerEnabled" />
-                <span>
-                    <strong>Run each review in its own container</strong>
-                    <span class="muted">Recommended. A fresh, locked-down container per review that sees only the checkout, read-only. Works with Docker, Podman, nerdctl and Finch.</span>
-                </span>
-            </label>
-
-            @if (ViewModel.ContainerEnabled)
-            {
-                <details class="disclosure" open>
-                    <summary>Container settings</summary>
-                    <div class="field-row">
-                        <div class="field field-narrow">
-                            <label for="ctr-engine">Container CLI</label>
-                            <input id="ctr-engine" type="text" list="ctr-engines" placeholder="docker" @bind="ViewModel.ContainerEngine" />
-                            <datalist id="ctr-engines">
-                                <option value="docker"></option>
-                                <option value="podman"></option>
-                                <option value="nerdctl"></option>
-                                <option value="finch"></option>
-                            </datalist>
-                        </div>
-                        <div class="field">
-                            <label for="ctr-image">Image</label>
-                            <input id="ctr-image" type="text" placeholder="pull-request-reviewer-agent:dotnet" @bind="ViewModel.ContainerImage" />
-                        </div>
-                    </div>
-                    <div class="field-row">
-                        <div class="field">
-                            <label for="ctr-network">Network</label>
-                            <input id="ctr-network" type="text" placeholder="Engine default, e.g. prr-agents" @bind="ViewModel.ContainerNetwork" />
-                        </div>
-                        <div class="field">
-                            <label for="ctr-proxy">Egress proxy</label>
-                            <input id="ctr-proxy" type="text" placeholder="e.g. http://prr-egress:3128" @bind="ViewModel.ContainerProxy" />
-                        </div>
-                    </div>
-                    <div class="field">
-                        <label for="ctr-home">Sign-in volume</label>
-                        <input id="ctr-home" type="text" placeholder="e.g. prr-claude-home (holds the agent's login)" @bind="ViewModel.ContainerHomeVolume" />
-                    </div>
-                    <div class="field-row">
-                        <div class="field">
-                            <label for="ctr-memory">Memory (MB)</label>
-                            <input id="ctr-memory" type="number" min="256" step="256" @bind="ViewModel.ContainerMemoryMegabytes" />
-                        </div>
-                        <div class="field">
-                            <label for="ctr-pids">Process limit</label>
-                            <input id="ctr-pids" type="number" min="64" @bind="ViewModel.ContainerMaxProcesses" />
-                        </div>
-                    </div>
-                    <p class="hint">Every run uses a read-only root file system, drops all capabilities, blocks privilege escalation and has an in-memory /tmp. See docs/setup.md for images, sign-in and network allow lists.</p>
-                </details>
-            }
+            <AgentOptionsView ViewModel="ViewModel.Agent" />
 
             <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save agent</button>
         </section>
 
-        <section class="card">
+        <section class="card card-wide" id="section-sandbox">
             <div class="card-header">
-                <h2 class="card-title">Sharing tunnel</h2>
+                <h2 class="card-title"><span class="step">3</span> Review sandbox</h2>
+                <span class="badge @(ViewModel.Agent.ContainerEnabled ? "badge-live" : "badge-warn")">@(ViewModel.Agent.ContainerEnabled ? "Container per review" : "On this machine")</span>
+            </div>
+            <p class="muted">Where each review runs. A fresh container per review keeps the pull request away from your files and other projects.</p>
+
+            <SandboxSettingsView ViewModel="ViewModel.Agent" />
+
+            <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save sandbox</button>
+        </section>
+
+        <section class="card" id="section-sharing">
+            <div class="card-header">
+                <h2 class="card-title"><span class="step">4</span> Sharing tunnel</h2>
                 <span class="badge @(ViewModel.TunnelStatus.IsOpen ? "badge-live" : string.Empty)">
                     @(ViewModel.TunnelStatus.IsOpen ? "Open" : "Closed")
                 </span>
@@ -198,20 +124,21 @@
                 </select>
             </div>
 
-            @switch (ViewModel.TunnelKind)
+            @if (ViewModel.TunnelKind == TunnelKind.Ngrok)
             {
-                case TunnelKind.Cloudflare:
-                    <CloudflareTunnelSubView ViewModel="ViewModel" />
-                    break;
-                case TunnelKind.Ngrok:
-                    <NgrokTunnelSubView ViewModel="ViewModel" />
-                    break;
-                case TunnelKind.DevTunnel:
-                    <DevTunnelSubView ViewModel="ViewModel" />
-                    break;
-                case TunnelKind.Manual:
-                    <ManualTunnelSubView ViewModel="ViewModel" />
-                    break;
+                <NgrokTunnelSubView ViewModel="ViewModel" />
+            }
+            else if (ViewModel.TunnelKind == TunnelKind.DevTunnel)
+            {
+                <DevTunnelSubView ViewModel="ViewModel" />
+            }
+            else if (ViewModel.TunnelKind == TunnelKind.Manual)
+            {
+                <ManualTunnelSubView ViewModel="ViewModel" />
+            }
+            else
+            {
+                <CloudflareTunnelSubView ViewModel="ViewModel" />
             }
 
             <div class="button-row">
@@ -234,9 +161,9 @@
             }
         </section>
 
-        <section class="card">
+        <section class="card" id="section-invites">
             <div class="card-header">
-                <h2 class="card-title">Collaborator invites</h2>
+                <h2 class="card-title"><span class="step">5</span> Collaborator invites</h2>
                 @if (ViewModel.Invites.Count > 0)
                 {
                     <button type="button" class="btn btn-danger" @onclick="OnRevokeAllInvitesClickedAsync">Revoke all</button>
@@ -272,9 +199,9 @@
             }
         </section>
 
-        <section class="card card-wide">
+        <section class="card card-wide" id="section-audit">
             <div class="card-header">
-                <h2 class="card-title">Security audit log</h2>
+                <h2 class="card-title"><span class="step">6</span> Security audit log</h2>
                 <span class="badge">@ViewModel.AuditEntries.Count recent</span>
             </div>
             <p class="muted">Sign-ins, refused requests, reviews, tunnel and settings changes. The full log goes to the server's logging output under the <span class="mono">PullRequestReviewer.Audit</span> category.</p>

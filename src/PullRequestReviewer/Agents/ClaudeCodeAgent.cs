@@ -20,7 +20,14 @@ public sealed class ClaudeCodeAgent : ICodingAgent
     [
         "--restricted", "--tools", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools",
         "--permission-mode", "--permission-prompts", "--add-dir", "--mcp-config", "--strict-mcp-config", "--settings",
-        "--setting-sources", "--plugin-dir", "--dangerously-skip-permissions",
+        "--setting-sources", "--plugin-dir", "--plugin-url", "--dangerously-skip-permissions", "--allow-dangerously-skip-permissions",
+        "--bare", "--safe-mode", "--agent", "--agents", "--permission-prompt-tool", "--chrome", "--ide",
+
+        // These would load another conversation, which could then leak into a public review, or move the session
+        // somewhere else: a worktree, the cloud, the desktop app or remote control.
+        "--continue", "-c", "--resume", "-r", "--fork-session", "--from-pr", "--teleport", "--cloud", "--worktree", "-w",
+        "--tmux", "--background", "--bg", "--desktop", "--remote-control", "--remote-control-session-name-prefix",
+        "--environment", "--file",
     ];
 
     /// <inheritdoc />
@@ -52,6 +59,10 @@ public sealed class ClaudeCodeAgent : ICodingAgent
         {
             "-p",
             "--restricted",
+
+            // Turns off CLAUDE.md, skills, plugins, hooks, MCP servers and custom agents, so nothing from the user's
+            // setup or the pull request steers the review; sign-in still works.
+            "--safe-mode",
             "--strict-mcp-config",
             "--tools", "Read,Grep,Glob",
             "--permission-mode", "dontAsk",
@@ -60,6 +71,9 @@ public sealed class ClaudeCodeAgent : ICodingAgent
         };
 
         CliProcessHelpers.AppendOption(args, "--model", settings.Model);
+        CliProcessHelpers.AppendOption(args, "--fallback-model", settings.FallbackModel);
+        CliProcessHelpers.AppendOption(args, "--effort", AgentOptionValues.EffortName(settings.Effort));
+        CliProcessHelpers.AppendOption(args, "--max-budget-usd", AgentOptionValues.FormatBudget(settings.MaxBudgetUsd));
         args.AddRange(AgentArgumentGuard.RequireSafe(settings.ExtraArguments, LockedOptions));
 
         // "--" ends option parsing, so a variadic option such as --tools cannot swallow the prompt.

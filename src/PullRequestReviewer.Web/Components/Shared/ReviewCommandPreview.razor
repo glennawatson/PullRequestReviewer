@@ -1,0 +1,17 @@
+@inherits ReactiveComponentBase<AgentSetupViewModel>
+
+@if (ViewModel is not null)
+{
+    <div class="command-preview">
+        <h3 class="section-title">What each review runs</h3>
+        @if (ViewModel.DescribeProblem() is { } problem)
+        {
+            <div class="banner banner-error" role="alert">@problem</div>
+        }
+        else
+        {
+            <pre class="terminal terminal-compact command-line">@ViewModel.BuildCommandPreview()</pre>
+            <span class="hint">Only the options you change are added. API keys are passed by name, so their values never appear here or in a process list.</span>
+        }
+    </div>
+}

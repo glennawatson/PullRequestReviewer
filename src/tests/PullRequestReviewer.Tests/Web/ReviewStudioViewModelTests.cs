@@ -4,6 +4,7 @@
 
 using System.Diagnostics;
 using System.Net;
+using System.Runtime.CompilerServices;
 using PullRequestReviewer.Agents;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.GitHub;
@@ -15,7 +16,8 @@ namespace PullRequestReviewer.Tests.Web;
 
 /// <summary>Tests for <see cref="ReviewStudioViewModel"/>.</summary>
 [DebuggerDisplay("ReviewStudioViewModelTests")]
-public sealed class ReviewStudioViewModelTests : IDisposable
+[NotInParallel(nameof(WebAppHarness))]
+public sealed partial class ReviewStudioViewModelTests : IDisposable
 {
     /// <summary>Pull request number used in shorthand tests.</summary>
     private const int ShorthandPullNumber = 77;
@@ -99,20 +101,28 @@ public sealed class ReviewStudioViewModelTests : IDisposable
         await Assert.That(canExecute).IsFalse();
     }
 
-    /// <summary>Builds the services a view model needs.</summary>
+    /// <summary>Builds the services a view model needs, with GitHub answering every request with an empty list.</summary>
     /// <returns>Services.</returns>
-    private Task<StudioServices> CreateServicesAsync()
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private Task<StudioServices> CreateServicesAsync() => CreateServicesAsync(static _ => (HttpStatusCode.OK, "[]"), allowGuestPrivate: false);
+
+    /// <summary>Builds the services a view model needs.</summary>
+    /// <param name="responder">Answers GitHub API requests.</param>
+    /// <param name="allowGuestPrivate">Whether collaborators may see private repositories.</param>
+    /// <returns>Services.</returns>
+    private Task<StudioServices> CreateServicesAsync(Func<HttpRequestMessage, (HttpStatusCode Status, string Json)> responder, bool allowGuestPrivate)
     {
         var seed = ReviewerSettings.Default with
         {
             AllowedOwners = [AllowedOrg],
             GitHubToken = "tok",
+            AllowGuestPrivateRepositories = allowGuestPrivate,
             Agent = AgentSettings.Default with { Kind = AgentKind.Codex },
         };
 
         var store = new ReviewerSettingsStore(seed, _settingsPath);
         var runner = _cli.CreateRunner();
-        var handler = new StubHttpMessageHandler(static _ => (HttpStatusCode.OK, "[]"));
+        var handler = new StubHttpMessageHandler(responder);
         var (api, httpClient) = GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"));
         var index = new RepositoryIndex(api, store, runner);
         var dispatcher = new PullRequestReviewDispatcher(store, runner);

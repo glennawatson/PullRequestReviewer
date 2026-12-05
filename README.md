@@ -17,6 +17,45 @@
 
 Get a quick AI review of a GitHub pull request from your own coding agent (`claude`, `codex` or `agy`), and let a trusted developer ask for one through a secure tunnel. The agent only reads the code. The review is posted to GitHub as a comment and never approves.
 
+## Why use it
+
+- **Reviews from anywhere.** Start a review from your own browser, or let an invited developer start one from theirs through a tunnel you control. Nobody else needs your accounts, keys or machine.
+- **Your agent, your subscription.** Use Claude Code, Codex or Antigravity with the sign-in you already have, or an API key. Codex can also use a local model, so nothing leaves your machine.
+- **A fresh sandbox for every review.** Each review can run in a brand-new container that only sees that pull request, read-only, and is deleted afterwards. It has no Linux capabilities, can't gain privileges, and has limits on memory, CPU and processes.
+- **Stronger isolation when you want it.** Run the container under gVisor, libkrun or Kata Containers, so it gets its own kernel instead of sharing yours. With rootless Podman, use libkrun (`sudo dnf install crun-krun` on Fedora).
+- **The agent is locked down too.** Each agent runs in its own read-only mode with only read and search tools. Your personal agent setup and any agent files in the pull request are switched off. You can add any other option the agent offers, but options that would loosen this are refused.
+- **Only the sites you allow.** An optional proxy lets the agent reach its model and the package sites you list, and nothing else.
+- **You stay in charge.** Only you choose what can be reviewed, open the tunnel, and create or revoke invites. Every action is written to an audit log.
+- **Set up from one page.** Admin walks you through each step, explains every option in plain words, and shows the exact command each review will run.
+
+## How it works
+
+```text
+ You, on this machine              Invited developer, anywhere
+ http://127.0.0.1:5180             https://your-tunnel/invite-link
+          │                                    │
+          └──────────────┬─────────────────────┘
+                         ▼
+          PullRequestReviewer (on your machine)
+          checks the repository is allowed and the invite is valid
+                         │
+                         ▼
+          Fresh container for this review only
+          • sees one pull request, read-only
+          • no root, no capabilities, memory and process limits
+          • optional own kernel (libkrun, Kata, gVisor)
+          • network: allowed sites only, none, or full
+          • coding agent in read-only mode, no GitHub token
+                         │  review text
+                         ▼
+          The app posts the review to GitHub as a comment,
+          then deletes the container
+```
+
+- **Start a review locally** from the studio on your own machine. Nothing needs to be exposed.
+- **Let someone start one remotely** through a tunnel you open and an invite you send. They use your setup and your sandbox rules, but never see your accounts, keys, files or Admin.
+- **Every review is isolated** the same way, whoever starts it. A bad pull request or a tricked agent can only read that one pull request, cannot change it, and cannot reach your machine.
+
 ## Install
 
 Download the archive for your system from [GitHub releases](https://github.com/glennawatson/PullRequestReviewer/releases):
@@ -46,9 +85,11 @@ This runs the app, GitHub CLI, Claude Code and Codex in one locked-down containe
 
 Open `http://127.0.0.1:5180` in your browser.
 
-1. Go to **Admin** and add the GitHub organisations, users or single repositories you want to review.
-2. Go back to the studio, pick a repository and a pull request, or paste `owner/repo#42` or a pull request link.
-3. Start the review and watch the output. The review link appears when it is posted.
+1. Go to **Admin** and follow the setup guide at the top. It ticks off each step as you finish it.
+2. Add the GitHub organisations, users or single repositories you want to review.
+3. Pick your coding agent. Then, in **Review sandbox**, turn on **Run each review in a fresh container** and pick the image for your language.
+4. Go back to the studio, pick a repository and a pull request, or paste `owner/repo#42` or a pull request link.
+5. Start the review and watch the output. The review link appears when it is posted.
 
 ## Share with another developer
 
@@ -62,7 +103,7 @@ You stay in charge: only you can start tunnels, mint invites, and choose which o
 ## Stay safe
 
 - Run PullRequestReviewer on a computer only you use.
-- Turn on **Run each review in its own container** in Admin for reviews of code you do not trust. See the [setup guide](docs/setup.md).
+- Turn on **Run each review in a fresh container** in Admin, and use the **Only allowed sites** network. See the [setup guide](docs/setup.md).
 - Send invite links privately and revoke them when you are done.
 - Every sign-in, refusal, review, invite and tunnel change is logged to the console as JSON. Save the console output if you need a permanent audit record. The latest entries also appear in **Admin**.
 

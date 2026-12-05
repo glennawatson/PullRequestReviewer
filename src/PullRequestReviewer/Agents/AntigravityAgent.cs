@@ -19,7 +19,8 @@ public sealed class AntigravityAgent : ICodingAgent
     private static readonly string[] LockedOptions =
     [
         "--mode", "--sandbox", "--settings", "--add-dir", "--print", "--prompt", "-p", "--prompt-interactive", "-i",
-        "--remote-agent", "--remote-control", "--dangerously-skip-permissions",
+        "--remote-agent", "--remote-control", "--dangerously-skip-permissions", "--disable-slash-commands", "--agent",
+        "--continue", "-c", "--conversation", "--resume", "-r", "--project", "--new-project",
     ];
 
     /// <inheritdoc />
@@ -49,6 +50,7 @@ public sealed class AntigravityAgent : ICodingAgent
         // the prompt as its value and must come last.
         var args = new List<string> { "--mode", "plan", "--sandbox", "--disable-slash-commands" };
         CliProcessHelpers.AppendOption(args, "--model", settings.Model);
+        CliProcessHelpers.AppendOption(args, "--effort", AgentOptionValues.EffortName(settings.Effort));
         args.AddRange(AgentArgumentGuard.RequireSafe(settings.ExtraArguments, LockedOptions));
         args.Add("-p");
         args.Add(request.Prompt);

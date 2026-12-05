@@ -17,6 +17,17 @@
                         ".*Tests\\.dll$",
                         ".*TestRunner.*"
                     ]
+                },
+                "Attributes": {
+                    "Exclude": [
+                        "^System\\.CodeDom\\.Compiler\\.GeneratedCodeAttribute$"
+                    ]
+                },
+                "Sources": {
+                    "Exclude": [
+                        ".*\\.g\\.cs$",
+                        ".*[\\\\/]obj[\\\\/].*"
+                    ]
                 }
             }
         }

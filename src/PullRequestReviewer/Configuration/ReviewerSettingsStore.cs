@@ -56,10 +56,11 @@ public sealed class ReviewerSettingsStore : IDisposable
     /// <param name="settings">Updated settings.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>The persisted settings snapshot.</returns>
+    /// <exception cref="ArgumentException">Thrown when a value is unsafe or invalid; nothing is written.</exception>
     public async Task<ReviewerSettings> SaveAsync(ReviewerSettings settings, CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        ArgumentNullException.ThrowIfNull(settings);
+        ReviewerSettingsValidator.Validate(settings);
 
         await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
@@ -87,16 +88,22 @@ public sealed class ReviewerSettingsStore : IDisposable
         _saveGate.Dispose();
     }
 
-    /// <summary>Computes the cross-platform user config directory.</summary>
+    /// <summary>Computes the user config directory: the roaming app data folder on Windows, <c>~/.config</c> elsewhere.</summary>
+    /// <param name="isWindows">Whether the host is Windows.</param>
     /// <returns>Absolute directory path.</returns>
-    private static string GetDefaultConfigDirectory()
+    internal static string GetConfigDirectory(bool isWindows)
     {
-        var configRoot = OperatingSystem.IsWindows()
+        var configRoot = isWindows
             ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
 
         return Path.Combine(configRoot, "pull-request-reviewer");
     }
+
+    /// <summary>Computes the user config directory for this host.</summary>
+    /// <returns>Absolute directory path.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string GetDefaultConfigDirectory() => GetConfigDirectory(OperatingSystem.IsWindows());
 
     /// <summary>Computes the cross-platform user config path for settings.</summary>
     /// <returns>Absolute file path.</returns>
@@ -119,12 +126,9 @@ public sealed class ReviewerSettingsStore : IDisposable
             var json = File.ReadAllText(path);
             return JsonSerializer.Deserialize(json, ReviewerSettingsJsonContext.Default.ReviewerSettings);
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
         {
-            return null;
-        }
-        catch (IOException)
-        {
+            // An unreadable or damaged file falls back to the defaults rather than stopping the app.
             return null;
         }
     }
