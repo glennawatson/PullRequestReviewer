@@ -8,6 +8,7 @@ using System.Text.Json;
 using CsCheck;
 using PullRequestReviewer.Agents;
 using PullRequestReviewer.Configuration;
+using PullRequestReviewer.Execution;
 using PullRequestReviewer.Tests.TestDoubles;
 
 namespace PullRequestReviewer.Tests.Fuzzing;
@@ -19,90 +20,46 @@ public sealed class SettingsFuzzTests
     /// <summary>Container name used when building a run.</summary>
     private const string ContainerName = "prr-fuzz";
 
+    /// <summary>Weight of any text against a locked-looking argument.</summary>
+    private const int TextWeight = 2;
+
+    /// <summary>Host variable names: forwarded secrets, locale, engine settings and secrets that must never be passed on.</summary>
+    private static readonly string[] HostVariableNames =
+    [
+        "ANTHROPIC_API_KEY", "anthropic_base_url", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "LANG", "LC_ALL", "TZ", "PATH", "HOME", "DOCKER_HOST",
+        "XDG_RUNTIME_DIR", "GITHUB_TOKEN", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK",
+    ];
+
+    /// <summary>Extra arguments that do, or nearly, name an option the review lockdown fixes.</summary>
+    private static readonly string[] LockedLookingArguments =
+        ["--permission-mode", " --PERMISSION-MODE ", "--allowedTools=Bash", "--allowedTools", "--dangerously-skip-permissions", "--permission-modes", "--model"];
+
+    /// <summary>Host variables no agent container or container CLI ever needs.</summary>
+    private static readonly string[] PrivateVariableNames = ["GITHUB_TOKEN", "GH_TOKEN", "AWS_SECRET_ACCESS_KEY", "SSH_AUTH_SOCK"];
+
     /// <summary>Options every container run must keep.</summary>
     private static readonly string[] LockdownOptions = ["--read-only", "--cap-drop", "--security-opt", "--pids-limit", "--memory"];
 
-    /// <summary>Gets text, or nothing at all.</summary>
-    private static Gen<string?> OptionalText { get; } = FuzzInputs.Text.Null();
+    /// <summary>Gets a host environment where every set value is a distinct secret.</summary>
+    private static Gen<Dictionary<string, string?>> HostEnvironment { get; } =
+        Gen.Select(Gen.OneOf(HostVariableNames), Gen.OneOf(Gen.Const((string?)null), Gen.Const((string?)string.Empty), Gen.String.AlphaNumeric.Select(static s => (string?)$"s3cr3t-{s}")))
+            .Array[0, 8]
+            .Select(static pairs =>
+            {
+                var environment = new Dictionary<string, string?>(StringComparer.Ordinal);
+                foreach (var (name, value) in pairs)
+                {
+                    environment[name] = value;
+                }
 
-    /// <summary>Gets container settings with any text in each field.</summary>
-    private static Gen<AgentContainerSettings> AnyContainer { get; } = Gen.Select(
-        FuzzInputs.Text,
-        FuzzInputs.Text,
-        OptionalText,
-        OptionalText,
-        OptionalText,
-        OptionalText,
-        static (engine, image, network, proxy, home, runtime) => AgentContainerSettings.Default with
-        {
-            Enabled = true,
-            Engine = engine,
-            Image = image,
-            Network = network,
-            HttpsProxy = proxy,
-            HomeVolume = home,
-            Runtime = runtime,
-        });
-
-    /// <summary>Gets agent settings with any text in each field.</summary>
-    private static Gen<AgentSettings> AnyAgent { get; } = Gen.Select(
-        Gen.OneOf(Gen.Const(AgentContainerSettings.Default), AnyContainer),
-        OptionalText,
-        OptionalText,
-        OptionalText,
-        FuzzInputs.Text.Array[0, 3],
-        OptionalText,
-        static (container, model, fallback, instructions, extra, localProvider) => AgentSettings.Default with
-        {
-            Container = container,
-            Model = model,
-            FallbackModel = fallback,
-            ReviewInstructions = instructions,
-            ExtraArguments = extra,
-            LocalModelProvider = localProvider,
-        });
-
-    /// <summary>Gets tunnel settings with any text in each field.</summary>
-    private static Gen<TunnelSettings> AnyTunnel { get; } = Gen.Select(
-        OptionalText,
-        OptionalText,
-        OptionalText,
-        OptionalText,
-        OptionalText,
-        OptionalText,
-        static (url, domain, ngrokToken, cloudflareToken, organization, oauth) => ReviewerSettings.Default.Tunnel with
-        {
-            PublicBaseUrl = url,
-            NgrokDomain = domain,
-            NgrokAuthToken = ngrokToken,
-            CloudflareTunnelToken = cloudflareToken,
-            DevTunnelOrganization = organization,
-            NgrokOAuthProvider = oauth,
-        });
-
-    /// <summary>Gets whole settings with any text in the typed fields.</summary>
-    private static Gen<ReviewerSettings> AnySettings { get; } = Gen.Select(
-        AnyAgent,
-        AnyTunnel,
-        FuzzInputs.Text.Array[0, 3],
-        FuzzInputs.Text.Array[0, 2],
-        OptionalText,
-        Gen.Select(FuzzInputs.Text, FuzzInputs.Text, static (target, path) => new LocalRepoLocation(target, path)).Array[0, 2],
-        static (agent, tunnel, owners, repositories, token, locations) => ReviewerSettings.Default with
-        {
-            Agent = agent,
-            Tunnel = tunnel,
-            AllowedOwners = owners,
-            AllowedRepositories = repositories,
-            GitHubToken = token,
-            LocalLocations = locations,
-        });
+                return environment;
+            });
 
     /// <summary>Verifies saving refuses settings exactly when a problem is described, never with any other error.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task Validate_AnySettings_RefusesExactlyDescribedProblems() =>
-        await Assert.That(static () => AnySettings.Sample(static settings =>
+        await Assert.That(static () => FuzzInputs.Settings.Sample(static settings =>
         {
             var problem = ReviewerSettingsValidator.DescribeProblem(settings);
             try
@@ -123,22 +80,25 @@ public sealed class SettingsFuzzTests
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task AcceptedSettings_BuildLockedDownContainerRun() =>
-        await Assert.That(static () => AnySettings.Sample(static settings =>
+        await Assert.That(static () => Gen.Select(FuzzInputs.Settings, HostEnvironment).Sample(static (settings, environment) =>
         {
             if (ReviewerSettingsValidator.DescribeProblem(settings) is not null || settings.Agent.Container is not { } container)
             {
                 return true;
             }
 
-            var run = AgentContainerCommand.Build(new("claude", ["-p"]), container, Path.GetTempPath(), ContainerName, new Dictionary<string, string?>());
-            return HasLockdown(run.Arguments) && !HasControlCharacter(run.FileName) && !HasControlCharacter(run.Arguments);
+            var run = AgentContainerCommand.Build(new("claude", ["-p"]), container, Path.GetTempPath(), ContainerName, environment);
+            return HasLockdown(run.Arguments)
+                && !HasControlCharacter(run.FileName)
+                && !HasControlCharacter(run.Arguments)
+                && KeepsSecretsOffCommandLine(run, environment);
         })).ThrowsNothing();
 
     /// <summary>Verifies the container check throws only argument errors, and accepts exactly what the settings check accepts.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task ContainerValidate_AnyContainer_AgreesWithSettingsCheck() =>
-        await Assert.That(static () => AnyContainer.Sample(static container =>
+        await Assert.That(static () => FuzzInputs.Container.Select(static c => c with { Enabled = true }).Sample(static container =>
         {
             var settings = ReviewerSettings.Default with { Agent = AgentSettings.Default with { Container = container } };
             bool containerAccepted;
@@ -178,7 +138,7 @@ public sealed class SettingsFuzzTests
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task RequireSafe_AnyArguments_NeverPassesLockedOption() =>
-        await Assert.That(static () => FuzzInputs.Text.Array[0, 4].Sample(static arguments =>
+        await Assert.That(static () => Gen.Frequency((TextWeight, FuzzInputs.Text), (1, Gen.OneOf(LockedLookingArguments))).Array[0, 4].Sample(static arguments =>
         {
             string[] locked = ["--permission-mode", "--allowedTools"];
             try
@@ -205,12 +165,62 @@ public sealed class SettingsFuzzTests
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
     public async Task AcceptedSettings_RoundTripThroughJson() =>
-        await Assert.That(static () => AnySettings.Sample(static settings =>
+        await Assert.That(static () => FuzzInputs.Settings.Sample(static settings =>
         {
             var json = JsonSerializer.Serialize(settings, ReviewerSettingsJsonContext.Default.ReviewerSettings);
             var read = JsonSerializer.Deserialize(json, ReviewerSettingsJsonContext.Default.ReviewerSettings);
             return read is not null && JsonSerializer.Serialize(read, ReviewerSettingsJsonContext.Default.ReviewerSettings) == json;
         })).ThrowsNothing();
+
+    /// <summary>Checks no host value reaches the command line, and only the container CLI's own variables and forwarded ones reach its environment.</summary>
+    /// <param name="run">Built container run.</param>
+    /// <param name="environment">Host environment.</param>
+    /// <returns><see langword="true"/> when secrets stay off the command line.</returns>
+    private static bool KeepsSecretsOffCommandLine(ProcessSpec run, Dictionary<string, string?> environment)
+    {
+        foreach (var (name, value) in environment)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                continue;
+            }
+
+            foreach (var argument in run.Arguments)
+            {
+                if (argument.Contains(value, StringComparison.Ordinal))
+                {
+                    return false;
+                }
+            }
+        }
+
+        foreach (var name in PrivateVariableNames)
+        {
+            if (run.Environment?.ContainsKey(name) == true || ListContains(run.Arguments, name))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Checks whether a list holds an exact value.</summary>
+    /// <param name="items">Items.</param>
+    /// <param name="value">Value to find.</param>
+    /// <returns><see langword="true"/> when found.</returns>
+    private static bool ListContains(IReadOnlyList<string> items, string value)
+    {
+        foreach (var item in items)
+        {
+            if (string.Equals(item, value, StringComparison.Ordinal))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 
     /// <summary>Checks that every lockdown option is present.</summary>
     /// <param name="arguments">Container run arguments.</param>

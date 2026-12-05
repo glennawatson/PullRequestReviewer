@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using PullRequestReviewer.Agents;
 using PullRequestReviewer.Execution;
 
 namespace PullRequestReviewer.Tests.TestDoubles;
@@ -35,7 +36,10 @@ internal sealed class ScriptedGitHubCli
     /// <summary>Gets or sets the review the agent prints.</summary>
     public string AgentOutput { get; set; } = "Looks good. One nit in src/Foo.cs line 3.";
 
-    /// <summary>Gets or sets the step that fails: <c>pr view</c>, <c>agent</c>, <c>agent-cancel</c> or <c>post</c>.</summary>
+    /// <summary>
+    /// Gets or sets the step that fails: <c>pr view</c>, <c>clone</c>, <c>checkout</c>, <c>rev-parse</c>, <c>diff</c>,
+    /// <c>reserved</c> (the pull request carries a file named like the diff), <c>agent</c>, <c>agent-cancel</c> or <c>post</c>.
+    /// </summary>
     public string FailStep { get; set; } = string.Empty;
 
     /// <summary>Gets or sets the review text the agent writes to its answer file, or <see langword="null"/> to write none.</summary>
@@ -68,6 +72,9 @@ internal sealed class ScriptedGitHubCli
     /// <summary>Gets a value indicating whether planted agent configuration was still present when the agent started.</summary>
     public bool AgentSawPlantedConfiguration { get; private set; }
 
+    /// <summary>Gets the arguments of the last clone.</summary>
+    public IReadOnlyList<string>? CloneArguments { get; private set; }
+
     /// <summary>Gets the arguments of the review posting call.</summary>
     public IReadOnlyList<string>? PostArguments { get; private set; }
 
@@ -76,17 +83,13 @@ internal sealed class ScriptedGitHubCli
 
     /// <summary>Creates a process runner backed by this script.</summary>
     /// <returns>Process runner.</returns>
-    internal FakeProcessRunner CreateRunner() => new(RunAsync, []);
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal FakeProcessRunner CreateRunner() => CreateRunner([]);
 
-    /// <summary>Creates the clone folder with planted configuration.</summary>
-    /// <param name="destination">Clone folder.</param>
-    /// <returns>Success.</returns>
-    private static ProcessResult Clone(string destination)
-    {
-        _ = Directory.CreateDirectory(destination);
-        PlantAgentConfiguration(destination);
-        return new(0, string.Empty, string.Empty);
-    }
+    /// <summary>Creates a process runner backed by this script, whose long-lived processes print <paramref name="daemonLines"/>.</summary>
+    /// <param name="daemonLines">Lines a started process prints, such as a tunnel announcing its address.</param>
+    /// <returns>Process runner.</returns>
+    internal FakeProcessRunner CreateRunner(IReadOnlyList<string> daemonLines) => new(RunAsync, daemonLines);
 
     /// <summary>Plants coding-agent configuration a malicious pull request could carry.</summary>
     /// <param name="repoDir">Clone folder.</param>
@@ -109,6 +112,24 @@ internal sealed class ScriptedGitHubCli
         || File.Exists(Path.Combine(repoDir, "CLAUDE.md"))
         || File.Exists(Path.Combine(repoDir, "src", "AGENTS.md"));
 
+    /// <summary>Creates the clone folder with planted configuration.</summary>
+    /// <param name="args">Clone arguments; the fourth is the clone folder.</param>
+    /// <param name="carriesDiffName">Whether the pull request also carries a file named like the diff the tool writes.</param>
+    /// <returns>Success.</returns>
+    private ProcessResult Clone(IReadOnlyList<string> args, bool carriesDiffName)
+    {
+        CloneArguments = args;
+        var destination = args[3];
+        _ = Directory.CreateDirectory(Path.Combine(destination, ".git"));
+        PlantAgentConfiguration(destination);
+        if (carriesDiffName)
+        {
+            File.WriteAllText(Path.Combine(destination, ReviewPromptHelpers.DiffFileName), "planted");
+        }
+
+        return new(0, string.Empty, string.Empty);
+    }
+
     /// <summary>Answers one command.</summary>
     /// <param name="spec">Process to "run".</param>
     /// <param name="observer">Live output.</param>
@@ -129,9 +150,13 @@ internal sealed class ScriptedGitHubCli
 
         return (spec.FileName, args.Count > 1 ? $"{args[0]} {args[1]}" : string.Empty) switch
         {
-            ("gh", "repo clone") => Clone(args[3]),
+            ("gh", "repo clone") when FailStep == "clone" => new(1, string.Empty, "network down"),
+            ("gh", "repo clone") => Clone(args, FailStep == "reserved"),
+            ("gh", "pr checkout") when FailStep == "checkout" => new(1, string.Empty, "conflict"),
             ("gh", "pr view") => FailStep == "pr view" ? new(1, string.Empty, "not found") : new(0, PullRequestState, string.Empty),
+            ("gh", "pr diff") when FailStep == "diff" => new(1, string.Empty, "diff too large"),
             ("gh", "pr diff") => new(0, "diff --git a/src/Foo.cs b/src/Foo.cs", string.Empty),
+            ("git", "rev-parse HEAD") when FailStep == "rev-parse" => new(0, "not-a-commit", string.Empty),
             ("gh", "api --method") => await PostAsync(args, cancellationToken),
             ("gh", _) when args.Count > 0 && args[0] == "api" => new(0, RepositoryIsPrivate ? "true" : "false", string.Empty),
             ("git", "rev-parse HEAD") => new(0, HeadSha, string.Empty),

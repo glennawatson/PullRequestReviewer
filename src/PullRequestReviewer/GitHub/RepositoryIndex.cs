@@ -66,10 +66,7 @@ public sealed class RepositoryIndex : IDisposable
     /// <summary>Gets the latest snapshot of indexed repositories.</summary>
     public IReadOnlyList<GitHubRepository> Current => _repositories.Value;
 
-    /// <summary>Gets an observable stream emitting the current indexed repositories and every future sync update.</summary>
-    public IObservable<IReadOnlyList<GitHubRepository>> Repositories => _repositories;
-
-    /// <summary>Builds a debounced reactive typeahead stream combining <paramref name="queries"/> with <see cref="Repositories"/>.</summary>
+    /// <summary>Builds a debounced reactive typeahead stream combining <paramref name="queries"/> with the indexed repositories, updating after every sync.</summary>
     /// <param name="queries">Observable stream of user search text and optional owner filter.</param>
     /// <param name="quietWindow">Quiet period before evaluating a new search term.</param>
     /// <returns>Observable stream of ranked repository matches.</returns>
@@ -190,8 +187,7 @@ public sealed class RepositoryIndex : IDisposable
         {
             for (var count = 0; count < MaxPerOwner && await enumerator.MoveNextAsync().ConfigureAwait(false); count++)
             {
-                var repo = enumerator.Current;
-                sink[repo.FullName] = AttachLocalPath(repo, settings);
+                AddIfAllowed(enumerator.Current, settings, sink);
             }
 
             return true;
@@ -204,6 +200,22 @@ public sealed class RepositoryIndex : IDisposable
         {
             await enumerator.DisposeAsync().ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Adds a repository GitHub returned when it is complete and the settings allow it.</summary>
+    /// <param name="repo">Repository from GitHub.</param>
+    /// <param name="settings">Active settings.</param>
+    /// <param name="sink">Deduplicating repository dictionary.</param>
+    private static void AddIfAllowed(GitHubRepository? repo, ReviewerSettings settings, Dictionary<string, GitHubRepository> sink)
+    {
+        // GitHub can answer with a partial record, or with a repository that was renamed or moved to another owner,
+        // so only complete records the settings allow are listed.
+        if (repo?.Owner?.Login is not { } login || repo.Name is null || repo.FullName is null || !settings.IsRepositoryAllowed(login, repo.Name))
+        {
+            return;
+        }
+
+        sink[repo.FullName] = AttachLocalPath(repo, settings);
     }
 
     /// <summary>Attaches a resolved <see cref="GitHubRepository.LocalPath"/> when mapped in <paramref name="settings"/>.</summary>
@@ -228,11 +240,7 @@ public sealed class RepositoryIndex : IDisposable
         {
             for (var count = 0; count < MaxPerOwner && await enumerator.MoveNextAsync().ConfigureAwait(false); count++)
             {
-                var repo = enumerator.Current;
-                if (settings.IsRepositoryAllowed(repo.Owner.Login, repo.Name))
-                {
-                    sink[repo.FullName] = AttachLocalPath(repo, settings);
-                }
+                AddIfAllowed(enumerator.Current, settings, sink);
             }
         }
         catch (ApiException)
@@ -264,8 +272,7 @@ public sealed class RepositoryIndex : IDisposable
 
             try
             {
-                var found = await _api.GetRepositoryAsync(owner, repo, cancellationToken).ConfigureAwait(false);
-                sink[found.FullName] = AttachLocalPath(found, settings);
+                AddIfAllowed(await _api.GetRepositoryAsync(owner, repo, cancellationToken).ConfigureAwait(false), settings, sink);
             }
             catch (ApiException)
             {

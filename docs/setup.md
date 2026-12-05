@@ -16,7 +16,6 @@ For a tour of every Admin option, see the [admin guide](admin-guide.md). For how
 8. [How each container is locked down](#8-how-each-container-is-locked-down)
 9. [Stronger isolation with a separate kernel](#9-stronger-isolation-with-a-separate-kernel)
 10. [Troubleshooting](#10-troubleshooting)
-11. [Sources](#11-sources)
 
 ## 1. Choose a layout
 
@@ -513,17 +512,3 @@ These steps were tested with rootless Podman 6.2 on Fedora with SELinux enforcin
 | `Could not resolve proxy: prr-egress` | The proxy is not running, or the agent is not on `prr-agents`. Run `docker ps` and `docker logs prr-egress`. |
 | Squid exits with "is a subdomain of" | Remove the host that a leading-dot entry already covers. |
 | Docker Desktop on Windows cannot mount the checkout | Make sure the drive is shared with Docker Desktop. |
-
-## 11. Sources
-
-Quotes in this guide come from:
-
-- Docker, [`docker network create`](https://docs.docker.com/reference/cli/docker/network/create/): "Containers on an internal network may communicate between each other, but not with any other network, as no default route is configured and firewall rules are set up to drop all traffic to or from other networks."
-- Docker, [`docker container run`](https://docs.docker.com/reference/cli/docker/container/run/): "The `--read-only` flag mounts the container's root filesystem as read only prohibiting writes to locations other than the specified volumes for the container." On `no-new-privileges`: "commands that raise privileges such as `su` or `sudo` no longer work."
-- Docker, [Docker Engine security](https://docs.docker.com/engine/security/): "only trusted users should be allowed to control your Docker daemon."
-- Docker, [Rootless mode](https://docs.docker.com/engine/security/rootless/): "Rootless mode lets you run the Docker daemon and containers as a non-root user to mitigate potential vulnerabilities in the daemon and the container runtime."
-- Anthropic, [Claude Code authentication](https://code.claude.com/docs/en/authentication): `CLAUDE_CODE_OAUTH_TOKEN` and `claude setup-token`.
-- OpenAI, [Codex authentication](https://developers.openai.com/codex/auth): `codex login --device-auth` and `~/.codex/auth.json`.
-- Anthropic, [Claude Code sandbox environments](https://code.claude.com/docs/en/sandbox-environments): Claude Code on the web runs each session in an isolated, Anthropic-managed virtual machine.
-- gVisor, [Installation](https://gvisor.dev/docs/user_guide/install/): installing `runsc` and registering it with Docker.
-- Google, [Antigravity CLI install and authentication](https://antigravity.google/docs/install/): `GEMINI_API_KEY` and `modelProvider`.

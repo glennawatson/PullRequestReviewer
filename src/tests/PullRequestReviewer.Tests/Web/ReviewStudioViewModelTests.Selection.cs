@@ -30,6 +30,9 @@ public sealed partial class ReviewStudioViewModelTests
     /// <summary>Name of the public repository.</summary>
     private const string RepoName = "ReactiveUI";
 
+    /// <summary>Owner reviews started while the signed-in user keeps changing.</summary>
+    private const int RaceRuns = 150;
+
     /// <summary>Lines kept in the live log.</summary>
     private const int MaxVisibleLogLines = 600;
 
@@ -133,6 +136,28 @@ public sealed partial class ReviewStudioViewModelTests
         await Assert.That(vm.DirectTarget).IsNull();
     }
 
+    /// <summary>Verifies a collaborator's open page drops private repositories as soon as the owner stops sharing them, without waiting for the next search.</summary>
+    /// <param name="cancellationToken">Test cancellation token.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task MatchingRepositories_OwnerStopsSharingPrivate_HidesThemAtOnce(CancellationToken cancellationToken)
+    {
+        await using var services = await CreateServicesAsync(static request => Answer(request.RequestUri!.AbsolutePath), allowGuestPrivate: true);
+        _ = await services.Index.SyncAsync(cancellationToken);
+        using var vm = ReviewStudioViewModel.Create(services.Index, services.Dispatcher, services.Store, services.TunnelHost);
+        vm.Requester = Alice;
+        await WaitUntilAsync(() => vm.MatchingRepositories.Count == ListedRepositories, cancellationToken);
+
+        _ = await services.Store.SaveAsync(services.Store.Current with { AllowGuestPrivateRepositories = false }, cancellationToken);
+
+        await Assert.That(vm.MatchingRepositories.Count).IsEqualTo(1);
+        await Assert.That(vm.MatchingRepositories[0].IsPrivate).IsFalse();
+
+        _ = await services.Store.SaveAsync(services.Store.Current with { AllowGuestPrivateRepositories = true }, cancellationToken);
+
+        await Assert.That(vm.MatchingRepositories.Count).IsEqualTo(ListedRepositories);
+    }
+
     /// <summary>Verifies starting a review with no target, or one outside the allow list, reports the reason.</summary>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
@@ -179,6 +204,41 @@ public sealed partial class ReviewStudioViewModelTests
 
         vm.Dispose();
         vm.Dispose();
+    }
+
+    /// <summary>
+    /// Verifies a collaborator never ends up with another person's run selected when run updates arrive from the
+    /// dispatcher while the page switches who is signed in. The fuzz tests found this race.
+    /// </summary>
+    /// <param name="cancellationToken">Test cancellation token.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Requester_SwitchedWhileRunsUpdate_NeverSelectsAnotherPersonsRun(CancellationToken cancellationToken)
+    {
+        await using var services = await CreateServicesAsync();
+        using var vm = ReviewStudioViewModel.Create(services.Index, services.Dispatcher, services.Store, services.TunnelHost);
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        var updates = Task.Run(
+            async () =>
+            {
+                for (var i = 0; i < RaceRuns && !stop.IsCancellationRequested; i++)
+                {
+                    var run = services.Dispatcher.Dispatch(new(AllowedOrg, RepoName, i + 1), ReviewRequester.Owner);
+                    await run.Completion.WaitAsync(stop.Token);
+                }
+            },
+            stop.Token);
+
+        var leaked = 0;
+        while (!updates.IsCompleted)
+        {
+            vm.Requester = ReviewRequester.Owner;
+            vm.Requester = Alice;
+            leaked += vm.SelectedRun is { } selected && !Alice.CanAccess(selected) ? 1 : 0;
+        }
+
+        await updates;
+        await Assert.That(leaked).IsEqualTo(0);
     }
 
     /// <summary>Answers GitHub API requests for the selection tests.</summary>

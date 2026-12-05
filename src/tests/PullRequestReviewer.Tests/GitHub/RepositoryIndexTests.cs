@@ -89,6 +89,29 @@ public sealed class RepositoryIndexTests : IDisposable
         await Assert.That(Names(repositories)).IsEquivalentTo([$"{User}/Tool"]);
     }
 
+    /// <summary>
+    /// Verifies a partial record and a repository of another owner in GitHub's answer are skipped instead of breaking the
+    /// sync or being listed. The fuzz tests found the partial record crashed the whole sync.
+    /// </summary>
+    /// <param name="cancellationToken">Test cancellation token.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task SyncAsync_PartialOrForeignRecords_AreSkipped(CancellationToken cancellationToken)
+    {
+        const string Answer = """[{},null,{"owner":{}},{"full_name":"glennawatson/NoName","owner":{"login":"glennawatson"}},{"name":"NoFullName","owner":{"login":"glennawatson"}},{"name":"Tool","full_name":"someone/Tool","owner":{"login":"someone"}},{"name":"Kept","full_name":"glennawatson/Kept","owner":{"login":"glennawatson"}}]""";
+        using var store = new ReviewerSettingsStore(ReviewerSettings.Default with { GitHubToken = "tok", AllowedOwners = [User], AllowedRepositories = ["glennawatson/Gone"] }, _settingsPath);
+        using var handler = new StubHttpMessageHandler(static request => request.RequestUri!.AbsolutePath.StartsWith("/repos/", StringComparison.Ordinal)
+            ? (HttpStatusCode.OK, """{"name":"Renamed","full_name":"glennawatson/Renamed","owner":{"login":"other"}}""")
+            : (HttpStatusCode.OK, Answer));
+        var (api, client) = GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"));
+        using var ownedClient = client;
+        using var index = new RepositoryIndex(api, store, new FakeProcessRunner());
+
+        var repositories = await index.SyncAsync(cancellationToken);
+
+        await Assert.That(Names(repositories)).IsEquivalentTo([$"{User}/Kept"]);
+    }
+
     /// <summary>Verifies saving new settings drops repositories that are no longer allowed, and a store change before any sync changes nothing.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task representing the asynchronous test.</returns>
@@ -100,14 +123,11 @@ public sealed class RepositoryIndexTests : IDisposable
         var (api, client) = GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"));
         using var ownedClient = client;
         using var index = new RepositoryIndex(api, store, new FakeProcessRunner());
-        IReadOnlyList<GitHubRepository>? latest = null;
-        using var subscription = index.Repositories.Subscribe(list => latest = list);
-
         _ = await store.SaveAsync(store.Current, cancellationToken);
         _ = await index.SyncAsync(cancellationToken);
         _ = await store.SaveAsync(store.Current with { AllowedOwners = [User] }, cancellationToken);
 
-        await Assert.That(Names(latest!)).IsEquivalentTo([$"{User}/Tool"]);
+        await Assert.That(Names(index.Current)).IsEquivalentTo([$"{User}/Tool"]);
     }
 
     /// <summary>Verifies open pull requests are listed for an allowed repository and refused for others.</summary>

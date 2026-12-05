@@ -38,6 +38,12 @@ public sealed partial class AdminViewModelTests
     /// <summary>Organisation used by the tests.</summary>
     private const string Org = "reactiveui";
 
+    /// <summary>Longest wait for the repository refresh that follows a save.</summary>
+    private static readonly TimeSpan RefreshWait = TimeSpan.FromSeconds(5);
+
+    /// <summary>How often to check whether the refresh has finished.</summary>
+    private static readonly TimeSpan RefreshPoll = TimeSpan.FromMilliseconds(20);
+
     /// <summary>Gets the path of a program that exists on every platform.</summary>
     private static string ExistingProgram => Environment.ProcessPath!;
 
@@ -177,6 +183,35 @@ public sealed partial class AdminViewModelTests
         await Assert.That(services.Audited.Exists(static e => e.Detail!.Contains("network default", StringComparison.Ordinal))).IsTrue();
         await Assert.That(services.Audited.Exists(static e => e.Detail!.Contains("network prr-agents", StringComparison.Ordinal))).IsTrue();
         await Assert.That(vm.StatusMessage).StartsWith("Saved settings to ");
+    }
+
+    /// <summary>
+    /// Verifies that when GitHub refuses the repository refresh that follows a save, the owner is told the settings
+    /// were saved but the repository list was not refreshed, instead of the failure being lost.
+    /// </summary>
+    /// <param name="cancellationToken">Test cancellation token.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task SaveSettings_RefreshRefused_ReportsIt(CancellationToken cancellationToken)
+    {
+        await using var services = await AdminServices.CreateAsync(_settingsPath, new FakeProcessRunner());
+        var vm = services.ViewModel;
+        services.GitHubStatus = HttpStatusCode.Unauthorized;
+        vm.NewOwner = Org;
+        _ = await vm.AddOwnerCommand.Execute();
+
+        _ = await vm.SaveSettingsCommand.Execute();
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        limit.CancelAfter(RefreshWait);
+        using var timer = new PeriodicTimer(RefreshPoll);
+        while (!vm.IsError && await timer.WaitForNextTickAsync(limit.Token))
+        {
+            // Wait for the refresh, which runs after the save returns.
+        }
+
+        await Assert.That(vm.IsError).IsTrue();
+        await Assert.That(vm.StatusMessage).StartsWith("Saved settings, but the repository list could not be refreshed");
     }
 
     /// <summary>Verifies tunnel sign-in reports success, a failing CLI, and a provider with no sign-in step.</summary>
@@ -324,7 +359,7 @@ public sealed partial class AdminViewModelTests
         private AdminServices(string settingsPath, IProcessRunner runner, IEnumerable<ITunnelProvider>? providers)
         {
             _store = new(ReviewerSettings.Default, settingsPath);
-            _handler = new(static _ => (HttpStatusCode.OK, "[]"));
+            _handler = new(_ => (GitHubStatus, "[]"));
             (var api, _httpClient) = GitHubClientHelpers.CreateClient(_handler, static _ => ValueTask.FromResult(string.Empty));
             _index = new(api, _store, runner);
             _dispatcher = new(_store, runner);
@@ -337,6 +372,9 @@ public sealed partial class AdminViewModelTests
 
         /// <summary>Gets the view model under test.</summary>
         public AdminViewModel ViewModel { get; }
+
+        /// <summary>Gets or sets the status every GitHub API call answers with.</summary>
+        public HttpStatusCode GitHubStatus { get; set; } = HttpStatusCode.OK;
 
         /// <summary>Gets the tunnel host.</summary>
         public TunnelHost TunnelHost { get; }

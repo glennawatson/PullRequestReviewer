@@ -654,8 +654,25 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
         Providers = _tunnelHost.GetProviders();
         ClearStatus();
         StatusMessage = $"Saved settings to {_settingsStore.FilePath}.";
-        _ = _repositoryIndex.SyncAsync(CancellationToken.None);
+
+        // The refresh runs after the save returns, so a slow GitHub does not hold up saving; it never faults.
+        _ = RefreshRepositoriesAfterSaveAsync();
         return saved;
+    }
+
+    /// <summary>Refreshes the repository list after a save, telling the owner when it fails.</summary>
+    /// <returns>A task that completes when the refresh has finished; it never faults.</returns>
+    private async Task RefreshRepositoriesAfterSaveAsync()
+    {
+        try
+        {
+            _ = await _repositoryIndex.SyncAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // This includes the app shutting down mid-refresh; a message on a closed page is harmless.
+            SetError($"Saved settings, but the repository list could not be refreshed: {ex.Message}");
+        }
     }
 
     /// <summary>Saves settings and executes the selected tunnel provider's CLI authorization command.</summary>

@@ -49,9 +49,6 @@ public sealed class ManualTunnelProvider : ITunnelProvider
     /// <summary>In-memory session representing an externally operated tunnel.</summary>
     private sealed class ManualSession : ITunnelSession
     {
-        /// <summary>Active signal.</summary>
-        private readonly BehaviorSignal<bool> _active = new(true);
-
         /// <summary>Log signal.</summary>
         private readonly ReplaySignal<string> _logs = new(16, TimeSpan.MaxValue);
 
@@ -73,9 +70,6 @@ public sealed class ManualTunnelProvider : ITunnelProvider
         public Uri? PublicUri { get; }
 
         /// <inheritdoc />
-        public IObservable<bool> IsActive => _active;
-
-        /// <inheritdoc />
         public IObservable<string> Logs => _logs;
 
         /// <inheritdoc />
@@ -83,9 +77,7 @@ public sealed class ManualTunnelProvider : ITunnelProvider
         {
             if (Interlocked.Exchange(ref _disposed, 1) == 0)
             {
-                _active.OnNext(false);
                 _logs.OnCompleted();
-                _active.Dispose();
                 _logs.Dispose();
             }
 

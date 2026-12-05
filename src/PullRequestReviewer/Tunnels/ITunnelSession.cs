@@ -15,9 +15,6 @@ public interface ITunnelSession : IAsyncDisposable
     /// <summary>Gets the discovered or configured public HTTPS URI.</summary>
     Uri? PublicUri { get; }
 
-    /// <summary>Gets an observable stream emitting whether the tunnel remains active.</summary>
-    IObservable<bool> IsActive { get; }
-
     /// <summary>Gets a replayed observable stream of CLI log lines from the tunnel client.</summary>
     IObservable<string> Logs { get; }
 }

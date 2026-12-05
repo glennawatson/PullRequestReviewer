@@ -56,9 +56,9 @@ public static class WebEndpoints
             return TypedResults.Redirect("/");
         }
 
-        var form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
+        var token = await ReadTokenAsync(context).ConfigureAwait(false);
         var source = RequestAccessHelpers.DescribeSource(context, ports);
-        if (!inviteGate.TryRedeemInvite(form["token"].ToString(), out var sessionToken, out var label))
+        if (token is null || !inviteGate.TryRedeemInvite(token, out var sessionToken, out var label))
         {
             _ = auditLog.Record(AuthCategory, "invite.redeem", AuditOutcomes.Denied, "anonymous", source, target: null, "Invite token unknown, expired or revoked.");
             return TypedResults.Redirect("/?inviteError=1");
@@ -147,5 +147,22 @@ public static class WebEndpoints
             tunnelHost.Current,
             inviteGate.CurrentInvites.Count);
         return TypedResults.Json(payload, WebJsonContext.Default.AdminStatusResponse);
+    }
+
+    /// <summary>Reads the invite token from the sign-in form.</summary>
+    /// <param name="context">Current HTTP context.</param>
+    /// <returns>The token, or <see langword="null"/> when the form cannot be read.</returns>
+    private static async Task<string?> ReadTokenAsync(HttpContext context)
+    {
+        try
+        {
+            var form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
+            return form["token"].ToString();
+        }
+        catch (InvalidDataException)
+        {
+            // The form reader refuses values such as %00 that decode to characters no token holds.
+            return null;
+        }
     }
 }
