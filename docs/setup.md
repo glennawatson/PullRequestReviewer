@@ -2,6 +2,8 @@
 
 This guide shows how to install PullRequestReviewer, sign in your coding agent, and keep each review isolated in its own container. It covers Docker, Podman and other common container tools, and every major language, including .NET.
 
+For a tour of every Admin option, see the [admin guide](admin-guide.md). For how to use the Review Studio, see the [user guide](user-guide.md).
+
 ## Contents
 
 1. [Choose a layout](#1-choose-a-layout)

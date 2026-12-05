@@ -133,7 +133,7 @@ public sealed class CallerAccessMiddlewareTests
         await Assert.That(headers.ContentSecurityPolicy.ToString()).Contains("frame-ancestors 'none'");
         await Assert.That(headers.ContentSecurityPolicy.ToString()).DoesNotContain("unsafe-inline");
         await Assert.That(headers.XContentTypeOptions.ToString()).IsEqualTo("nosniff");
-        await Assert.That(headers["Referrer-Policy"].ToString()).IsEqualTo("no-referrer");
+        await Assert.That(headers["Referrer-Policy"].ToString()).IsEqualTo("same-origin");
     }
 
     /// <summary>Verifies a collaborator session can request reviews, is limited to one at a time, never reaches Admin, and ends when the invite is revoked.</summary>

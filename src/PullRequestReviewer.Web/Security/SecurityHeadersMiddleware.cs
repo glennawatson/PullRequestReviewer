@@ -18,6 +18,9 @@ public sealed class SecurityHeadersMiddleware
         "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; "
         + "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
+    /// <summary>Header value that limits referrers and cross-origin access to this app's own origin.</summary>
+    private const string SameOrigin = "same-origin";
+
     /// <summary>Next middleware in the pipeline.</summary>
     private readonly RequestDelegate _next;
 
@@ -40,9 +43,12 @@ public sealed class SecurityHeadersMiddleware
         headers.ContentSecurityPolicy = ContentSecurityPolicy;
         headers.XContentTypeOptions = "nosniff";
         headers.XFrameOptions = "DENY";
-        headers["Referrer-Policy"] = "no-referrer";
-        headers["Cross-Origin-Opener-Policy"] = "same-origin";
-        headers["Cross-Origin-Resource-Policy"] = "same-origin";
+
+        // Not "no-referrer": under that policy browsers send "Origin: null" on the app's own form posts, which the
+        // origin check must refuse, so invites could never be redeemed. Other sites still get no referrer.
+        headers["Referrer-Policy"] = SameOrigin;
+        headers["Cross-Origin-Opener-Policy"] = SameOrigin;
+        headers["Cross-Origin-Resource-Policy"] = SameOrigin;
         headers["Permissions-Policy"] = "camera=(), microphone=(), geolocation=(), payment=(), usb=()";
 
         // Pages show private run output and settings; never let a browser or proxy store them.
