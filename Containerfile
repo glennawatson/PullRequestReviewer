@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/dotnet/sdk:11.0-preview AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-preview@sha256:b7e3c0268942d9e80656c5ff9d0514c96741e940cf3acae9f9a8cc1fcc6991be AS build
 WORKDIR /repo
 
 RUN apt-get update \
@@ -20,7 +20,7 @@ RUN dotnet publish src/PullRequestReviewer.Client/PullRequestReviewer.Client.csp
     && mkdir -p /app/publish/wwwroot \
     && cp -R /tmp/client-publish/wwwroot/. /app/publish/wwwroot/
 
-FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-preview AS final
+FROM mcr.microsoft.com/dotnet/runtime-deps:11.0-preview@sha256:2c3f2af0d6d52afeb1702644874a2a714d41486e75b5123e6ca05c38e5cb28f8 AS final
 WORKDIR /app
 
 RUN apt-get update \
