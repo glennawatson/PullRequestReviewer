@@ -1,0 +1,14 @@
+services:
+  reviewer:
+    build:
+      context: .
+      dockerfile: Containerfile
+    ports:
+      - "127.0.0.1:5180:5180"
+    environment:
+      - GH_TOKEN=${GH_TOKEN:-}
+    volumes:
+      - reviewer-config:/root/.config/pull-request-reviewer
+
+volumes:
+  reviewer-config:

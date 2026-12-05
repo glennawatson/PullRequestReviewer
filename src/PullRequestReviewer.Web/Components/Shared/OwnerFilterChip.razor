@@ -1,0 +1,21 @@
+<button type="button"
+        class="chip @(Selected ? "selected" : string.Empty)"
+        @onclick="HandleClickAsync">
+    @(Owner ?? "All Owners")
+</button>
+
+@code {
+    /// <summary>Gets or sets the owner login, or <see langword="null"/> for all owners.</summary>
+    [Parameter]
+    public string? Owner { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether this chip is active.</summary>
+    [Parameter]
+    public bool Selected { get; set; }
+
+    /// <summary>Gets or sets the callback invoked when clicked.</summary>
+    [Parameter]
+    public EventCallback<string?> OnSelected { get; set; }
+
+    private Task HandleClickAsync() => OnSelected.InvokeAsync(Owner);
+}

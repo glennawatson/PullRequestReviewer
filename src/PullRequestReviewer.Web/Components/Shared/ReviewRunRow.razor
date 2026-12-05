@@ -1,0 +1,44 @@
+<div class="kv-row @(Selected ? "selected" : string.Empty)">
+    <button type="button"
+            class="btn"
+            style="flex: 1; justify-content: space-between; border: none; background: transparent; padding: 2px 4px;"
+            @onclick="HandleSelectAsync">
+        <span class="mono">@Run.Target.RepoSlug#@Run.Target.PullNumber</span>
+        <span class="badge @GetBadgeClass(Run.Status)">@Run.Status (@Run.AgentKind)</span>
+    </button>
+    @if (Run.Status is ReviewRunStatus.Queued or ReviewRunStatus.Running)
+    {
+        <button type="button" class="btn btn-danger" @onclick="HandleCancelAsync">Stop</button>
+    }
+</div>
+
+@code {
+    /// <summary>Gets or sets the review run represented by this row.</summary>
+    [Parameter]
+    public required ReviewRun Run { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether this run is selected.</summary>
+    [Parameter]
+    public bool Selected { get; set; }
+
+    /// <summary>Gets or sets the callback invoked to view this run's logs.</summary>
+    [Parameter]
+    public EventCallback<ReviewRun> OnSelect { get; set; }
+
+    /// <summary>Gets or sets the callback invoked to cancel this run.</summary>
+    [Parameter]
+    public EventCallback<string> OnCancel { get; set; }
+
+    private static string GetBadgeClass(ReviewRunStatus status) =>
+        status switch
+        {
+            ReviewRunStatus.Completed => "badge-live",
+            ReviewRunStatus.Running => "badge-warn",
+            ReviewRunStatus.Failed => "badge-error",
+            _ => string.Empty,
+        };
+
+    private Task HandleSelectAsync() => OnSelect.InvokeAsync(Run);
+
+    private Task HandleCancelAsync() => OnCancel.InvokeAsync(Run.Id);
+}

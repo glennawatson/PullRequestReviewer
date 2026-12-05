@@ -1,0 +1,31 @@
+<button type="button"
+        class="list-item @(Selected ? "selected" : string.Empty)"
+        @onclick="HandleClickAsync">
+    <div class="item-top">
+        <span>@Repository.FullName</span>
+        @if (!string.IsNullOrWhiteSpace(Repository.LocalPath))
+        {
+            <span class="badge badge-live">Local</span>
+        }
+    </div>
+    @if (!string.IsNullOrWhiteSpace(Repository.Description))
+    {
+        <span class="muted">@Repository.Description</span>
+    }
+</button>
+
+@code {
+    /// <summary>Gets or sets the repository represented by this row.</summary>
+    [Parameter]
+    public required GitHubRepository Repository { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether this repository is selected.</summary>
+    [Parameter]
+    public bool Selected { get; set; }
+
+    /// <summary>Gets or sets the selection callback.</summary>
+    [Parameter]
+    public EventCallback<GitHubRepository> OnSelect { get; set; }
+
+    private Task HandleClickAsync() => OnSelect.InvokeAsync(Repository);
+}

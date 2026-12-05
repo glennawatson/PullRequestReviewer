@@ -1,0 +1,62 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" fill="none">
+  <defs>
+    <linearGradient id="prr-card-border" x1="352" y1="108" x2="904" y2="844" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="52%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#6D28D9"/>
+    </linearGradient>
+    <linearGradient id="prr-flap" x1="752" y1="108" x2="904" y2="260" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="100%" stop-color="#2563EB"/>
+    </linearGradient>
+    <linearGradient id="prr-graph" x1="110" y1="180" x2="460" y2="820" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#06B6D4"/>
+      <stop offset="34%" stop-color="#0EA5E9"/>
+      <stop offset="70%" stop-color="#2563EB"/>
+      <stop offset="100%" stop-color="#6D28D9"/>
+    </linearGradient>
+    <linearGradient id="prr-shield" x1="585" y1="542" x2="900" y2="908" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14B8A6"/>
+      <stop offset="48%" stop-color="#0EA5E9"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+
+  <path d="M426 108H752L904 260V770A74 74 0 0 1 830 844H426A74 74 0 0 1 352 770V182A74 74 0 0 1 426 108Z"
+        fill="#F8FAFF" stroke="url(#prr-card-border)" stroke-width="34" stroke-linejoin="round"/>
+  <path d="M752 114V218A42 42 0 0 0 794 260H898Z"
+        fill="url(#prr-flap)" stroke="#1D4ED8" stroke-width="28" stroke-linejoin="round"/>
+
+  <rect x="444" y="214" width="206" height="36" rx="18" fill="#0EA5E9"/>
+
+  <rect x="480" y="320" width="352" height="54" rx="27" fill="#D1FAE5"/>
+  <path d="M498 347H526M512 333V361" stroke="#10B981" stroke-width="9" stroke-linecap="round"/>
+  <rect x="546" y="336" width="262" height="22" rx="11" fill="#10B981"/>
+
+  <rect x="480" y="404" width="314" height="48" rx="24" fill="#FEE2E2"/>
+  <rect x="500" y="422" width="24" height="11" rx="5.5" fill="#EF4444"/>
+  <rect x="544" y="418" width="226" height="20" rx="10" fill="#F87171"/>
+
+  <rect x="480" y="480" width="358" height="54" rx="27" fill="#E0F2FE"/>
+  <path d="M498 507H526M512 493V521" stroke="#2563EB" stroke-width="9" stroke-linecap="round"/>
+  <rect x="546" y="496" width="268" height="22" rx="11" fill="#2563EB"/>
+
+  <rect x="444" y="578" width="198" height="24" rx="12" fill="#CBD5E1"/>
+  <rect x="444" y="632" width="162" height="24" rx="12" fill="#CBD5E1"/>
+
+  <path d="M322 387C350 383 378 382 412 382M364 322L432 382L364 442"
+        stroke="#FFFFFF" stroke-width="86" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <path d="M192 228V768" stroke="url(#prr-graph)" stroke-width="58" stroke-linecap="round"/>
+  <path d="M192 624C192 468 258 382 412 382" stroke="url(#prr-graph)" stroke-width="58" stroke-linecap="round"/>
+  <path d="M364 322L432 382L364 442" stroke="url(#prr-graph)" stroke-width="48" stroke-linecap="round" stroke-linejoin="round"/>
+
+  <circle cx="192" cy="224" r="76" fill="url(#prr-graph)"/>
+  <circle cx="192" cy="224" r="33" fill="#FFFFFF"/>
+  <circle cx="192" cy="772" r="76" fill="url(#prr-graph)"/>
+  <circle cx="192" cy="772" r="33" fill="#FFFFFF"/>
+
+  <path d="M742 542L899 593V740C899 831 813 879 742 908C671 879 585 831 585 740V593L742 542Z"
+        fill="url(#prr-shield)" stroke="#FFFFFF" stroke-width="32" stroke-linejoin="round"/>
+  <path d="M666 720L722 778L826 662" stroke="#FFFFFF" stroke-width="46" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

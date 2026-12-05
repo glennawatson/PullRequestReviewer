@@ -1,0 +1,23 @@
+Third-party notices for PullRequestReviewer
+
+PullRequestReviewer is licensed under the MIT License in the LICENSE file.
+This file lists the runtime libraries that PullRequestReviewer packages and
+applications consume from NuGet.
+
+-------------------------------------------------------------------------------
+
+1. ReactiveUI, ReactiveUI.Blazor, ReactiveUI.Binding, ReactiveUI.Primitives,
+   ReactiveUI.SourceGenerators, Splat
+   Project URL: https://github.com/reactiveui/ReactiveUI
+   License: MIT
+   Copyright (c) .NET Foundation and Contributors.
+
+2. Refit
+   Project URL: https://github.com/reactiveui/refit
+   License: MIT
+   Copyright (c) .NET Foundation and Contributors.
+
+3. Microsoft .NET Runtime and ASP.NET Core Libraries
+   Project URL: https://github.com/dotnet/runtime and https://github.com/dotnet/aspnetcore
+   License: MIT
+   Copyright (c) .NET Foundation and Contributors.

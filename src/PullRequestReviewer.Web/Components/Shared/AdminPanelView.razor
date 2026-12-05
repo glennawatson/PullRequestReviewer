@@ -1,0 +1,223 @@
+@inherits ReactiveInjectableComponentBase<AdminViewModel>
+
+@if (ViewModel is not null)
+{
+    @if (!string.IsNullOrWhiteSpace(ViewModel.StatusMessage))
+    {
+        <div class="banner @(ViewModel.IsError ? "banner-error" : string.Empty)" style="margin-bottom: 16px;">
+            @ViewModel.StatusMessage
+        </div>
+    }
+
+    <div class="admin-grid">
+        <section class="card">
+            <div class="card-header">
+                <h2 class="card-title">GitHub Owners &amp; Local Checkouts</h2>
+                <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save Settings</button>
+            </div>
+
+            <div class="field">
+                <label for="new-owner">Allowed GitHub Org or Username</label>
+                <div class="row-inline">
+                    <input id="new-owner" type="text" placeholder="e.g. reactiveui or glennawatson" @bind="ViewModel.NewOwner" />
+                    <button type="button" class="btn" @onclick="OnAddOwnerClickedAsync">Add</button>
+                </div>
+            </div>
+
+            @foreach (var owner in ViewModel.AllowedOwners)
+            {
+                <AllowedOwnerRow Owner="@owner" OnRemove="OnRemoveOwnerClickedAsync" />
+            }
+
+            <div class="field">
+                <label>Optional Local Checkout Directory Mapping (fast local clone)</label>
+                <input type="text" placeholder="Target (e.g. reactiveui or glennawatson/HyperPDF)" @bind="ViewModel.NewLocationTarget" />
+                <div class="row-inline" style="margin-top: 6px;">
+                    <input type="text" placeholder="/home/user/source/reactiveui" @bind="ViewModel.NewLocationPath" />
+                    <button type="button" class="btn" @onclick="OnAddLocationClickedAsync">Map</button>
+                </div>
+            </div>
+
+            @foreach (var loc in ViewModel.LocalLocations)
+            {
+                <LocalLocationRow Location="loc" OnRemove="OnRemoveLocationClickedAsync" />
+            }
+
+            <div class="field">
+                <label for="gh-token">Optional GitHub Token Override (blank uses gh auth token)</label>
+                <input id="gh-token" type="password" placeholder="Uses gh CLI auth when blank" @bind="ViewModel.GitHubToken" />
+            </div>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2 class="card-title">Coding CLI Agent</h2>
+                <span class="badge @(ViewModel.IsSelectedAgentInstalled ? "badge-live" : "badge-warn")">
+                    @(ViewModel.IsSelectedAgentInstalled ? "CLI Detected" : "CLI Not Found")
+                </span>
+            </div>
+
+            <div class="field">
+                <label for="agent-kind">Agent CLI</label>
+                <select id="agent-kind" @bind="ViewModel.AgentKind">
+                    <option value="@AgentKind.ClaudeCode">Claude Code (claude)</option>
+                    <option value="@AgentKind.Codex">OpenAI Codex CLI (codex)</option>
+                    <option value="@AgentKind.Antigravity">Google Antigravity CLI (agy)</option>
+                </select>
+            </div>
+
+            <div class="field">
+                <label for="agent-model">Optional Model Override</label>
+                <input id="agent-model" type="text" placeholder="Leave blank for CLI default" @bind="ViewModel.AgentModel" />
+            </div>
+
+            <div class="field">
+                <label for="agent-exe">Optional Executable Path Override</label>
+                <input id="agent-exe" type="text" placeholder="Auto-discovered on PATH" @bind="ViewModel.AgentExecutablePath" />
+            </div>
+
+            <div class="field">
+                <label for="agent-args">Extra CLI Arguments</label>
+                <input id="agent-args" type="text" placeholder="Optional extra flags" @bind="ViewModel.AgentExtraArgsText" />
+            </div>
+
+            <div class="field">
+                <label for="agent-timeout">Review Timeout (minutes)</label>
+                <input id="agent-timeout" type="number" min="1" max="180" @bind="ViewModel.AgentTimeoutMinutes" />
+            </div>
+
+            <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save Agent Settings</button>
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2 class="card-title">Tunnel Sharing &amp; Provider Auth</h2>
+                <span class="badge @(ViewModel.TunnelStatus.IsOpen ? "badge-live" : string.Empty)">
+                    @(ViewModel.TunnelStatus.IsOpen ? "Sharing Active" : "Closed")
+                </span>
+            </div>
+
+            <div class="field">
+                <label for="tunnel-kind">Tunnel Provider</label>
+                <select id="tunnel-kind" @bind="ViewModel.TunnelKind">
+                    <option value="@TunnelKind.Cloudflare">Cloudflare Tunnel (cloudflared Quick or Named)</option>
+                    <option value="@TunnelKind.Ngrok">Ngrok (persistent free domain + optional OAuth)</option>
+                    <option value="@TunnelKind.DevTunnel">Microsoft Dev Tunnels (devtunnel CLI)</option>
+                    <option value="@TunnelKind.TailscaleServe">Tailscale Serve (private tailnet HTTPS)</option>
+                    <option value="@TunnelKind.TailscaleFunnel">Tailscale Funnel (public HTTPS)</option>
+                    <option value="@TunnelKind.Manual">Manual External Tunnel</option>
+                </select>
+            </div>
+
+            @if (ViewModel.TunnelKind == TunnelKind.Cloudflare)
+            {
+                <div class="field">
+                    <label>Optional Cloudflare Named Tunnel Token (blank runs zero-account Quick Tunnel)</label>
+                    <input type="password" placeholder="eyJhIjoi..." @bind="ViewModel.CloudflareTunnelToken" />
+                </div>
+                <div class="field">
+                    <label>Public Base URL (when using a Named Tunnel)</label>
+                    <input type="text" placeholder="https://review.example.com" @bind="ViewModel.PublicBaseUrl" />
+                </div>
+            }
+            else if (ViewModel.TunnelKind == TunnelKind.Ngrok)
+            {
+                <div class="field">
+                    <label>Ngrok Auth Token</label>
+                    <input type="password" placeholder="ngrok authtoken" @bind="ViewModel.NgrokAuthToken" />
+                </div>
+                <div class="field">
+                    <label>Optional Persistent Domain</label>
+                    <input type="text" placeholder="your-name.ngrok-free.app" @bind="ViewModel.NgrokDomain" />
+                </div>
+                <div class="field">
+                    <label>Optional Edge OAuth Provider</label>
+                    <input type="text" placeholder="github, google, or microsoft" @bind="ViewModel.NgrokOAuthProvider" />
+                </div>
+            }
+            else if (ViewModel.TunnelKind == TunnelKind.DevTunnel)
+            {
+                <div class="field">
+                    <label>Dev Tunnel Access Mode</label>
+                    <select @bind="ViewModel.DevTunnelAuthMode">
+                        <option value="@DevTunnelAuthMode.AnonymousWithAppInvite">Anonymous tunnel + PullRequestReviewer Invite Cookie</option>
+                        <option value="@DevTunnelAuthMode.OwnerOAuthOnly">Signed-in DevTunnel Owner Only</option>
+                        <option value="@DevTunnelAuthMode.OrganizationOAuth">Microsoft Entra Organisation OAuth</option>
+                    </select>
+                </div>
+                <div class="row-inline">
+                    <input id="devtunnel-gh" type="checkbox" @bind="ViewModel.DevTunnelUseGitHubLogin" />
+                    <label for="devtunnel-gh">Login via GitHub (<span class="mono">devtunnel user login -g</span>)</label>
+                </div>
+                @if (ViewModel.DevTunnelAuthMode == DevTunnelAuthMode.OrganizationOAuth)
+                {
+                    <div class="field">
+                        <label>Organisation / Tenant ID</label>
+                        <input type="text" placeholder="Entra organisation or tenant ID" @bind="ViewModel.DevTunnelOrganization" />
+                    </div>
+                }
+            }
+            else if (ViewModel.TunnelKind == TunnelKind.Manual)
+            {
+                <div class="field">
+                    <label>External Public Base URL</label>
+                    <input type="text" placeholder="https://pr-review.example.com" @bind="ViewModel.PublicBaseUrl" />
+                </div>
+            }
+
+            <div class="row-inline" style="flex-wrap: wrap;">
+                <button type="button" class="btn" @onclick="OnAuthorizeProviderClickedAsync">Authorize Provider CLI</button>
+                <button type="button" class="btn btn-primary" @onclick="OnStartSharingClickedAsync">Start Sharing</button>
+                <button type="button" class="btn btn-danger" disabled="@(!ViewModel.TunnelStatus.IsOpen)" @onclick="OnStopSharingClickedAsync">Stop Sharing</button>
+            </div>
+
+            @foreach (var provider in ViewModel.Providers)
+            {
+                <ProviderRow Provider="provider" />
+            }
+
+            @if (ViewModel.TunnelLogLines.Count > 0)
+            {
+                <div class="terminal" style="min-height: 140px; max-height: 220px;">@string.Join('\n', ViewModel.TunnelLogLines)</div>
+            }
+        </section>
+
+        <section class="card">
+            <div class="card-header">
+                <h2 class="card-title">Single-Use Guest Invites</h2>
+                @if (ViewModel.Invites.Count > 0)
+                {
+                    <button type="button" class="btn btn-danger" @onclick="OnRevokeAllInvitesClickedAsync">Revoke All</button>
+                }
+            </div>
+
+            <p class="muted">Guests opening an invite link receive an HTTP-only session cookie to trigger reviews on allowed repositories. They cannot access Admin Mode.</p>
+
+            <div class="row-inline">
+                <div class="field" style="flex: 1;">
+                    <label for="invite-label">Guest Label</label>
+                    <input id="invite-label" type="text" @bind="ViewModel.InviteLabel" />
+                </div>
+                <div class="field" style="width: 120px;">
+                    <label for="invite-mins">Minutes</label>
+                    <input id="invite-mins" type="number" min="1" max="1440" @bind="ViewModel.InviteMinutes" />
+                </div>
+            </div>
+
+            <button type="button" class="btn btn-primary" @onclick="OnMintInviteClickedAsync">Mint Single-Use Invite URL</button>
+
+            @if (!string.IsNullOrWhiteSpace(ViewModel.LatestInviteUrl))
+            {
+                <div class="field">
+                    <label>Shareable Single-Use Link (shown once)</label>
+                    <input type="text" readonly value="@ViewModel.LatestInviteUrl" class="mono" />
+                </div>
+            }
+
+            @foreach (var invite in ViewModel.Invites)
+            {
+                <InviteRow Invite="invite" OnRevoke="OnRevokeInviteClickedAsync" />
+            }
+        </section>
+    </div>
+}

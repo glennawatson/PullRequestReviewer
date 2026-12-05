@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="PullRequestReviewer/PullRequestReviewer.csproj" />
+  <Project Path="PullRequestReviewer.Web/PullRequestReviewer.Web.csproj" />
+  <Folder Name="/tests/">
+    <Project Path="tests/PullRequestReviewer.Tests/PullRequestReviewer.Tests.csproj" />
+  </Folder>
+</Solution>

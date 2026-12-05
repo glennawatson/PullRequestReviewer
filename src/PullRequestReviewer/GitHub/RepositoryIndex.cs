@@ -1,0 +1,280 @@
+// Copyright (c) Glenn Watson and Contributors. All rights reserved.
+// Glenn Watson and Contributors licenses this file to you under the MIT license.
+// See the LICENSE file in the project root for full license information.
+
+using System.Diagnostics;
+using PullRequestReviewer.Configuration;
+using PullRequestReviewer.Execution;
+using Refit;
+
+namespace PullRequestReviewer.GitHub;
+
+/// <summary>Reactive repository catalog backed by <see cref="IGitHubApi"/> and <see cref="ReactiveUI.Primitives"/> signals.</summary>
+[DebuggerDisplay("RepositoryIndex: Count={Current.Count}")]
+public sealed class RepositoryIndex : IDisposable
+{
+    /// <summary>GitHub REST page size.</summary>
+    private const int PageSize = 100;
+
+    /// <summary>Maximum repositories indexed per configured owner.</summary>
+    private const int MaxPerOwner = 300;
+
+    /// <summary>Sort order passed to GitHub repository endpoints.</summary>
+    private const string PushedSort = "pushed";
+
+    /// <summary>Refit GitHub client.</summary>
+    private readonly IGitHubApi _api;
+
+    /// <summary>Settings store supplying allowed owners and local paths.</summary>
+    private readonly ReviewerSettingsStore _settingsStore;
+
+    /// <summary>Process runner used to detect <c>gh</c> authentication.</summary>
+    private readonly IProcessRunner _processRunner;
+
+    /// <summary>Subscription re-resolving local checkout paths whenever settings change.</summary>
+    private readonly IDisposable _settingsSubscription;
+
+    /// <summary>Serializes concurrent catalog sync operations.</summary>
+    private readonly SemaphoreSlim _syncGate = new(1, 1);
+
+    /// <summary>Replays the latest indexed repository list to subscribers.</summary>
+    private readonly BehaviorSignal<IReadOnlyList<GitHubRepository>> _repositories = new([]);
+
+    /// <summary>Atomic disposal guard.</summary>
+    private int _disposed;
+
+    /// <summary>Initializes a new instance of the <see cref="RepositoryIndex"/> class.</summary>
+    /// <param name="api">Refit GitHub REST client.</param>
+    /// <param name="settingsStore">Settings store.</param>
+    /// <param name="processRunner">Process runner.</param>
+    public RepositoryIndex(
+        IGitHubApi api,
+        ReviewerSettingsStore settingsStore,
+        IProcessRunner processRunner)
+    {
+        ArgumentNullException.ThrowIfNull(api);
+        ArgumentNullException.ThrowIfNull(settingsStore);
+        ArgumentNullException.ThrowIfNull(processRunner);
+
+        _api = api;
+        _settingsStore = settingsStore;
+        _processRunner = processRunner;
+
+        _settingsSubscription = settingsStore.Changed.Subscribe(RefreshLocalPaths);
+    }
+
+    /// <summary>Gets the latest snapshot of indexed repositories.</summary>
+    public IReadOnlyList<GitHubRepository> Current => _repositories.Value;
+
+    /// <summary>Gets an observable stream emitting the current indexed repositories and every future sync update.</summary>
+    public IObservable<IReadOnlyList<GitHubRepository>> Repositories => _repositories;
+
+    /// <summary>Builds a debounced reactive typeahead stream combining <paramref name="queries"/> with <see cref="Repositories"/>.</summary>
+    /// <param name="queries">Observable stream of user search text and optional owner filter.</param>
+    /// <param name="quietWindow">Quiet period before evaluating a new search term.</param>
+    /// <returns>Observable stream of ranked repository matches.</returns>
+    public IObservable<IReadOnlyList<GitHubRepository>> CreateTypeaheadStream(
+        IObservable<(string Query, string? Owner)> queries,
+        TimeSpan quietWindow)
+    {
+        ArgumentNullException.ThrowIfNull(queries);
+        return queries
+            .EmitIfQuiet(quietWindow)
+            .DistinctUntilChanged()
+            .CombineLatest(
+                _repositories,
+                static (q, repos) => RepositoryMatcher.Search(repos, q.Query, q.Owner));
+    }
+
+    /// <summary>Synchronizes repositories for all configured <see cref="ReviewerSettings.AllowedOwners"/>.</summary>
+    /// <param name="cancellationToken">Cancels the HTTP requests.</param>
+    /// <returns>Updated list of indexed repositories.</returns>
+    public async Task<IReadOnlyList<GitHubRepository>> SyncAsync(CancellationToken cancellationToken)
+    {
+        ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
+
+        await _syncGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            var settings = _settingsStore.Current;
+            var byFullName = new Dictionary<string, GitHubRepository>(StringComparer.OrdinalIgnoreCase);
+
+            var token = await GitHubClientHelpers.ResolveTokenAsync(settings, _processRunner, cancellationToken).ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(token))
+            {
+                await CollectAuthenticatedAsync(settings, byFullName, cancellationToken).ConfigureAwait(false);
+            }
+
+            foreach (var owner in settings.AllowedOwners)
+            {
+                if (!string.IsNullOrWhiteSpace(owner))
+                {
+                    await CollectOwnerRepositoriesAsync(owner.Trim(), settings, byFullName, cancellationToken).ConfigureAwait(false);
+                }
+            }
+
+            var list = new List<GitHubRepository>(byFullName.Values);
+            list.Sort(static (a, b) => string.Compare(a.FullName, b.FullName, StringComparison.OrdinalIgnoreCase));
+            _repositories.OnNext(list);
+            return list;
+        }
+        finally
+        {
+            _ = _syncGate.Release();
+        }
+    }
+
+    /// <summary>Lists open pull requests for an allowed repository.</summary>
+    /// <param name="owner">Allowed repository owner.</param>
+    /// <param name="repo">Repository name.</param>
+    /// <param name="cancellationToken">Cancels the HTTP request.</param>
+    /// <returns>Open pull requests.</returns>
+    /// <exception cref="UnauthorizedAccessException">Thrown when <paramref name="owner"/> is not in <see cref="ReviewerSettings.AllowedOwners"/>.</exception>
+    public async Task<IReadOnlyList<GitHubPullRequest>> GetOpenPullRequestsAsync(
+        string owner,
+        string repo,
+        CancellationToken cancellationToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(repo);
+
+        if (!_settingsStore.Current.IsOwnerAllowed(owner))
+        {
+            throw new UnauthorizedAccessException($"Owner '{owner}' is not in the configured AllowedOwners list.");
+        }
+
+        return await _api
+            .ListPullRequestsAsync(owner.Trim(), repo.Trim(), "open", PageSize, cancellationToken)
+            .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+        {
+            return;
+        }
+
+        _settingsSubscription.Dispose();
+        _repositories.Dispose();
+        _syncGate.Dispose();
+    }
+
+    /// <summary>Enumerates a paged Refit repository stream, returning <see langword="false"/> on 404 so personal accounts fall back cleanly.</summary>
+    /// <param name="stream">Paged repository sequence.</param>
+    /// <param name="settings">Active settings.</param>
+    /// <param name="sink">Destination dictionary.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><see langword="true"/> when enumeration succeeded; <see langword="false"/> when not found.</returns>
+    private static async Task<bool> TryCollectStreamAsync(
+        PagedEnumerable<ApiResponse<List<GitHubRepository>>, GitHubRepository> stream,
+        ReviewerSettings settings,
+        Dictionary<string, GitHubRepository> sink,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var count = 0;
+            await foreach (var repo in stream.WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                sink[repo.FullName] = AttachLocalPath(repo, settings);
+                count++;
+                if (count >= MaxPerOwner)
+                {
+                    break;
+                }
+            }
+
+            return true;
+        }
+        catch (ApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Attaches a resolved <see cref="GitHubRepository.LocalPath"/> when mapped in <paramref name="settings"/>.</summary>
+    /// <param name="repo">Source repository.</param>
+    /// <param name="settings">Active settings.</param>
+    /// <returns>Repository with populated <see cref="GitHubRepository.LocalPath"/>.</returns>
+    private static GitHubRepository AttachLocalPath(GitHubRepository repo, ReviewerSettings settings) =>
+        repo with { LocalPath = settings.TryResolveLocalCheckout(repo.Owner.Login, repo.Name) };
+
+    /// <summary>Collects private and public repositories visible to the authenticated token when their owner is allowed.</summary>
+    /// <param name="settings">Active settings.</param>
+    /// <param name="sink">Deduplicating repository dictionary.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous enumeration.</returns>
+    private async Task CollectAuthenticatedAsync(
+        ReviewerSettings settings,
+        Dictionary<string, GitHubRepository> sink,
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var count = 0;
+            await foreach (var repo in _api.ListAuthenticatedRepositories("owner,organization_member", PageSize, PushedSort).WithCancellation(cancellationToken).ConfigureAwait(false))
+            {
+                if (settings.IsOwnerAllowed(repo.Owner.Login))
+                {
+                    sink[repo.FullName] = AttachLocalPath(repo, settings);
+                }
+
+                count++;
+                if (count >= MaxPerOwner)
+                {
+                    break;
+                }
+            }
+        }
+        catch (ApiException)
+        {
+            // Fall back to per-owner public/org endpoints if /user/repos is restricted by token scope.
+        }
+    }
+
+    /// <summary>Collects repositories for a single allowed organisation or personal owner.</summary>
+    /// <param name="owner">Owner login.</param>
+    /// <param name="settings">Active settings.</param>
+    /// <param name="sink">Deduplicating repository dictionary.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous enumeration.</returns>
+    private async Task CollectOwnerRepositoriesAsync(
+        string owner,
+        ReviewerSettings settings,
+        Dictionary<string, GitHubRepository> sink,
+        CancellationToken cancellationToken)
+    {
+        if (await TryCollectStreamAsync(_api.ListOrgRepositories(owner, PageSize, PushedSort), settings, sink, cancellationToken).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        _ = await TryCollectStreamAsync(_api.ListUserRepositories(owner, PageSize, PushedSort), settings, sink, cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <summary>Updates local paths and filters cached repositories when settings are saved.</summary>
+    /// <param name="settings">Updated settings.</param>
+    private void RefreshLocalPaths(ReviewerSettings settings)
+    {
+        var current = _repositories.Value;
+        if (current.Count == 0)
+        {
+            return;
+        }
+
+        var updated = new List<GitHubRepository>(current.Count);
+        foreach (var repo in current)
+        {
+            if (!settings.IsOwnerAllowed(repo.Owner.Login))
+            {
+                continue;
+            }
+
+            updated.Add(AttachLocalPath(repo, settings));
+        }
+
+        _repositories.OnNext(updated);
+    }
+}

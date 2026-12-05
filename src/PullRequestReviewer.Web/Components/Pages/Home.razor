@@ -1,0 +1,29 @@
+@page "/"
+@rendermode InteractiveServer
+
+<PageTitle>PullRequestReviewer - Review Studio</PageTitle>
+
+<ReviewStudioView CallerLabel="@_callerLabel" IsLocalOwner="@_isOwner" />
+
+@code {
+    private bool _isOwner = true;
+    private string _callerLabel = "owner";
+
+    /// <summary>Gets or sets the cascading authentication state.</summary>
+    [CascadingParameter]
+    public Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    /// <inheritdoc />
+    protected override async Task OnParametersSetAsync()
+    {
+        if (AuthStateTask is null)
+        {
+            return;
+        }
+
+        var state = await AuthStateTask;
+        var role = state.User.FindFirst(RequestAccessHelpers.RoleClaimType)?.Value;
+        _isOwner = string.Equals(role, RequestAccessHelpers.OwnerRoleValue, StringComparison.Ordinal);
+        _callerLabel = state.User.Identity?.Name ?? "owner";
+    }
+}

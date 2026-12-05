@@ -1,0 +1,16 @@
+<div class="kv-row">
+    <span class="mono">@Owner</span>
+    <button type="button" class="btn btn-danger" @onclick="HandleRemoveAsync">Remove</button>
+</div>
+
+@code {
+    /// <summary>Gets or sets the GitHub owner login.</summary>
+    [Parameter]
+    public required string Owner { get; set; }
+
+    /// <summary>Gets or sets the callback invoked when removed.</summary>
+    [Parameter]
+    public EventCallback<string> OnRemove { get; set; }
+
+    private Task HandleRemoveAsync() => OnRemove.InvokeAsync(Owner);
+}

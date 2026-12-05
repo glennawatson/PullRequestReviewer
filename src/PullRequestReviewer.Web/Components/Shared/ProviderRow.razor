@@ -1,0 +1,18 @@
+<div class="kv-row">
+    <div>
+        <div><strong>@Provider.DisplayName</strong></div>
+        <div class="muted">
+            @(Provider.SupportsPersistentUrl ? "Persistent URL" : "Ephemeral URL") ·
+            @(Provider.RequiresAccount ? "Account/Auth" : "No Account Required")
+        </div>
+    </div>
+    <span class="badge @(Provider.Installed ? "badge-live" : "badge-warn")">
+        @(Provider.Installed ? "Installed" : "CLI Not Found")
+    </span>
+</div>
+
+@code {
+    /// <summary>Gets or sets the provider descriptor.</summary>
+    [Parameter]
+    public required TunnelProviderInfo Provider { get; set; }
+}
