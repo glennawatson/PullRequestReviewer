@@ -45,27 +45,27 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@4163d14e04b89a20a15654f746828779d06cd000 # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@ebd2eef2430ccb6130cd78c01cf825ce16bc1137 # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
           dotnet-versions: '11.x'
       - name: Validate version inputs
-        uses: glennawatson/actions-common/.github/actions/release-inputs-validate@4163d14e04b89a20a15654f746828779d06cd000 # main
+        uses: glennawatson/actions-common/.github/actions/release-inputs-validate@ebd2eef2430ccb6130cd78c01cf825ce16bc1137 # main
         with:
           bump: ${{ inputs.version == '' && inputs.bump || '' }}
           version-override: ${{ inputs.version }}
       - name: Compute version and tag
         if: inputs.version == ''
         id: bump
-        uses: glennawatson/actions-common/.github/actions/compute-version-and-tag@4163d14e04b89a20a15654f746828779d06cd000 # main
+        uses: glennawatson/actions-common/.github/actions/compute-version-and-tag@ebd2eef2430ccb6130cd78c01cf825ce16bc1137 # main
         with:
           bump: ${{ inputs.bump }}
           tag-prefix: ''
           push-tag: 'false'
       - name: Resolve release tag
         id: tagname
-        uses: glennawatson/actions-common/.github/actions/release-tag-resolve@4163d14e04b89a20a15654f746828779d06cd000 # main
+        uses: glennawatson/actions-common/.github/actions/release-tag-resolve@ebd2eef2430ccb6130cd78c01cf825ce16bc1137 # main
         with:
           bump-tag: ${{ steps.bump.outputs.tag }}
           bump-prerelease: ${{ steps.bump.outputs.prerelease }}
@@ -73,7 +73,7 @@ jobs:
           tag-prefix: ''
       - name: Stamp version with MinVer
         id: minver
-        uses: glennawatson/actions-common/.github/actions/minver@4163d14e04b89a20a15654f746828779d06cd000 # main
+        uses: glennawatson/actions-common/.github/actions/minver@ebd2eef2430ccb6130cd78c01cf825ce16bc1137 # main
         with:
           tag-prefix: ''
           minimum-major-minor: '0.1'
@@ -105,7 +105,7 @@ jobs:
           ref: ${{ needs.version.outputs.sourceSha }}
           persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@4163d14e04b89a20a15654f746828779d06cd000 # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@ebd2eef2430ccb6130cd78c01cf825ce16bc1137 # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
@@ -140,7 +140,7 @@ jobs:
     permissions:
       contents: write
     needs: [version, bundle-release-assets]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@4163d14e04b89a20a15654f746828779d06cd000 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@ebd2eef2430ccb6130cd78c01cf825ce16bc1137 # main
     with:
       version: ${{ needs.version.outputs.semver2 }}
       tag: ${{ needs.version.outputs.tag }}
