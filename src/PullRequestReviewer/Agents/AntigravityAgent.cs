@@ -8,12 +8,19 @@ using PullRequestReviewer.Execution;
 
 namespace PullRequestReviewer.Agents;
 
-/// <summary><see cref="ICodingAgent"/> implementation for Antigravity CLI (<c>agy</c>).</summary>
+/// <summary><see cref="ICodingAgent"/> implementation for the Antigravity CLI (<c>agy</c>).</summary>
 [DebuggerDisplay("AntigravityAgent")]
 public sealed class AntigravityAgent : ICodingAgent
 {
     /// <summary>Default CLI command name.</summary>
     private const string DefaultBinary = "agy";
+
+    /// <summary>Options this agent sets itself; Admin Mode extra arguments may not override them.</summary>
+    private static readonly string[] LockedOptions =
+    [
+        "--mode", "--sandbox", "--settings", "--add-dir", "--print", "--prompt", "-p", "--prompt-interactive", "-i",
+        "--remote-agent", "--remote-control", "--dangerously-skip-permissions",
+    ];
 
     /// <inheritdoc />
     public AgentKind Kind => AgentKind.Antigravity;
@@ -29,23 +36,23 @@ public sealed class AntigravityAgent : ICodingAgent
     }
 
     /// <inheritdoc />
-    public ProcessSpec CreateReviewProcess(
-        string workingDirectory,
-        string prompt,
-        AgentSettings settings,
-        IReadOnlyDictionary<string, string?> environment)
+    public ProcessSpec CreateReviewProcess(AgentReviewRequest request)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
-        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.WorkingDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
+        var settings = request.Settings;
         var command = CliProcessHelpers.ChooseCommand(settings.ExecutablePath, DefaultBinary);
-        var args = new List<string> { "-p" };
-        CliProcessHelpers.AppendOption(args, "--model", settings.Model);
-        CliProcessHelpers.AppendAll(args, settings.ExtraArguments);
-        args.Add(prompt);
 
-        return new(command, args, workingDirectory, environment);
+        // Plan mode only reads and plans; --sandbox restricts the terminal. agy uses Go-style flags, so -p takes
+        // the prompt as its value and must come last.
+        var args = new List<string> { "--mode", "plan", "--sandbox", "--disable-slash-commands" };
+        CliProcessHelpers.AppendOption(args, "--model", settings.Model);
+        args.AddRange(AgentArgumentGuard.RequireSafe(settings.ExtraArguments, LockedOptions));
+        args.Add("-p");
+        args.Add(request.Prompt);
+
+        return new(command, args, request.WorkingDirectory, request.Environment, InheritEnvironment: false);
     }
 }

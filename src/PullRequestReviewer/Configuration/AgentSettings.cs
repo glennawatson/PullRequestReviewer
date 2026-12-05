@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Text.Json.Serialization;
 
 namespace PullRequestReviewer.Configuration;
 
@@ -12,13 +13,15 @@ namespace PullRequestReviewer.Configuration;
 /// <param name="Model">Optional model identifier passed via <c>--model</c>.</param>
 /// <param name="ExtraArguments">Optional extra command-line flags appended before the prompt.</param>
 /// <param name="TimeoutMinutes">Timeout in minutes for a single review run.</param>
+/// <param name="Container">Optional settings that run the agent in its own container; <see langword="null"/> runs it on the host.</param>
 [DebuggerDisplay("AgentSettings: {Kind} (Model={Model})")]
 public sealed record AgentSettings(
     AgentKind Kind,
     string? ExecutablePath,
     string? Model,
     IReadOnlyList<string> ExtraArguments,
-    int TimeoutMinutes)
+    int TimeoutMinutes,
+    AgentContainerSettings? Container = null)
 {
     /// <summary>Default maximum minutes per review run.</summary>
     private const int DefaultTimeoutMinutesValue = 20;
@@ -33,4 +36,8 @@ public sealed record AgentSettings(
         Model: null,
         ExtraArguments: [],
         DefaultTimeoutMinutesValue);
+
+    /// <summary>Gets a value indicating whether reviews run the agent in a container.</summary>
+    [JsonIgnore]
+    public bool RunsInContainer => Container is { Enabled: true };
 }

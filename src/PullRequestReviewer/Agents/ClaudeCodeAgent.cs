@@ -15,6 +15,14 @@ public sealed class ClaudeCodeAgent : ICodingAgent
     /// <summary>Default CLI command name.</summary>
     private const string DefaultBinary = "claude";
 
+    /// <summary>Options this agent sets itself; Admin Mode extra arguments may not override them.</summary>
+    private static readonly string[] LockedOptions =
+    [
+        "--restricted", "--tools", "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools",
+        "--permission-mode", "--permission-prompts", "--add-dir", "--mcp-config", "--strict-mcp-config", "--settings",
+        "--setting-sources", "--plugin-dir", "--dangerously-skip-permissions",
+    ];
+
     /// <inheritdoc />
     public AgentKind Kind => AgentKind.ClaudeCode;
 
@@ -29,23 +37,35 @@ public sealed class ClaudeCodeAgent : ICodingAgent
     }
 
     /// <inheritdoc />
-    public ProcessSpec CreateReviewProcess(
-        string workingDirectory,
-        string prompt,
-        AgentSettings settings,
-        IReadOnlyDictionary<string, string?> environment)
+    public ProcessSpec CreateReviewProcess(AgentReviewRequest request)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
-        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.WorkingDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
 
+        var settings = request.Settings;
         var command = CliProcessHelpers.ChooseCommand(settings.ExecutablePath, DefaultBinary);
-        var args = new List<string> { "-p", "--dangerously-skip-permissions" };
-        CliProcessHelpers.AppendOption(args, "--model", settings.Model);
-        CliProcessHelpers.AppendAll(args, settings.ExtraArguments);
-        args.Add(prompt);
 
-        return new(command, args, workingDirectory, environment);
+        // --restricted removes every code-running tool, ignores user, project and local settings files (so a
+        // pull request cannot add hooks) and confines the file tools to the checkout. Only read tools remain.
+        var args = new List<string>
+        {
+            "-p",
+            "--restricted",
+            "--strict-mcp-config",
+            "--tools", "Read,Grep,Glob",
+            "--permission-mode", "dontAsk",
+            "--permission-prompts", "none",
+            "--no-session-persistence",
+        };
+
+        CliProcessHelpers.AppendOption(args, "--model", settings.Model);
+        args.AddRange(AgentArgumentGuard.RequireSafe(settings.ExtraArguments, LockedOptions));
+
+        // "--" ends option parsing, so a variadic option such as --tools cannot swallow the prompt.
+        args.Add("--");
+        args.Add(request.Prompt);
+
+        return new(command, args, request.WorkingDirectory, request.Environment, InheritEnvironment: false);
     }
 }

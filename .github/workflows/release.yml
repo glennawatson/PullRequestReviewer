@@ -26,32 +26,63 @@ on:
 
 permissions:
   contents: read
-  packages: read
 
 jobs:
-  release:
-    permissions:
-      contents: write
-      id-token: write
-      packages: read
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-release.yml@4163d14e04b89a20a15654f746828779d06cd000 # main
-    with:
-      solutionFile: PullRequestReviewer.slnx
-      buildOs: ubuntu-latest
-      minverTagPrefix: ''
-      minverMinimumMajorMinor: '0.1'
-      minverAutoIncrement: patch
-      bump: ${{ inputs.version == '' && inputs.bump || '' }}
-      versionOverride: ${{ inputs.version }}
-      sourceRef: ${{ inputs.sourceRef }}
-    secrets:
-      CERTUM_USER_ID: ${{ secrets.CERTUM_USER_ID }}
-      CERTUM_OTP_URI: ${{ secrets.CERTUM_OTP_URI }}
-      CERTUM_CERT_FINGERPRINT: ${{ secrets.CERTUM_CERT_FINGERPRINT }}
+  # The app ships only as release archives, so this job works out the version and tag without packing anything.
+  # The tag is created by create-release, so a failed publish leaves no orphan tag.
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      semver2: ${{ steps.minver.outputs.SemVer2 }}
+      tag: ${{ steps.tagname.outputs.tag }}
+      prerelease: ${{ steps.tagname.outputs.prerelease }}
+      sourceSha: ${{ steps.tagname.outputs.sha }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.sourceRef }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Setup .NET
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@4163d14e04b89a20a15654f746828779d06cd000 # main
+        with:
+          src-folder: 'src'
+          stamp-version: 'false'
+          dotnet-versions: '11.x'
+      - name: Validate version inputs
+        uses: glennawatson/actions-common/.github/actions/release-inputs-validate@4163d14e04b89a20a15654f746828779d06cd000 # main
+        with:
+          bump: ${{ inputs.version == '' && inputs.bump || '' }}
+          version-override: ${{ inputs.version }}
+      - name: Compute version and tag
+        if: inputs.version == ''
+        id: bump
+        uses: glennawatson/actions-common/.github/actions/compute-version-and-tag@4163d14e04b89a20a15654f746828779d06cd000 # main
+        with:
+          bump: ${{ inputs.bump }}
+          tag-prefix: ''
+          push-tag: 'false'
+      - name: Resolve release tag
+        id: tagname
+        uses: glennawatson/actions-common/.github/actions/release-tag-resolve@4163d14e04b89a20a15654f746828779d06cd000 # main
+        with:
+          bump-tag: ${{ steps.bump.outputs.tag }}
+          bump-prerelease: ${{ steps.bump.outputs.prerelease }}
+          version-override: ${{ inputs.version }}
+          tag-prefix: ''
+      - name: Stamp version with MinVer
+        id: minver
+        uses: glennawatson/actions-common/.github/actions/minver@4163d14e04b89a20a15654f746828779d06cd000 # main
+        with:
+          tag-prefix: ''
+          minimum-major-minor: '0.1'
+          auto-increment: patch
+          version-override: ${{ inputs.version }}
 
   publish-app:
     name: Publish ${{ matrix.rid }}
-    needs: release
+    needs: version
     strategy:
       fail-fast: false
       matrix:
@@ -71,7 +102,7 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.release.outputs.sourceSha }}
+          ref: ${{ needs.version.outputs.sourceSha }}
           persist-credentials: false
       - name: Setup .NET
         uses: glennawatson/actions-common/.github/actions/dotnet-environment@4163d14e04b89a20a15654f746828779d06cd000 # main
@@ -80,7 +111,7 @@ jobs:
           stamp-version: 'false'
           dotnet-versions: '11.x'
       - name: Publish self-contained web archive
-        run: dotnet run --file src/tools/Publish.cs -- "${{ matrix.rid }}" "-p:Version=${{ needs.release.outputs.semver2 }}" "-p:MinVerVersionOverride=${{ needs.release.outputs.semver2 }}"
+        run: dotnet run --file src/tools/Publish.cs -- "${{ matrix.rid }}" "-p:Version=${{ needs.version.outputs.semver2 }}" "-p:MinVerVersionOverride=${{ needs.version.outputs.semver2 }}"
       - name: Upload studio archive
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -88,45 +119,10 @@ jobs:
           path: artifacts/archives/*
           if-no-files-found: error
 
-  publish-nuget:
-    needs: release
-    runs-on: ubuntu-latest
-    environment:
-      name: release
-    permissions:
-      id-token: write
-    steps:
-      - name: Download signed packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: signed-nuget
-
-      - name: Setup .NET
-        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
-        with:
-          dotnet-version: 11.0.x
-
-      - name: NuGet login (OIDC trusted publishing)
-        id: nuget-login
-        uses: NuGet/login@8d196754b4036150537f80ac539e15c2f1028841 # v1.2.0
-        with:
-          user: ${{ secrets.NUGET_USER }}
-
-      - name: Push to NuGet
-        shell: bash
-        env:
-          NUGET_API_KEY: ${{ steps.nuget-login.outputs.NUGET_API_KEY }}
-        run: dotnet nuget push "*.nupkg" --source https://api.nuget.org/v3/index.json --skip-duplicate --timeout 1200 --api-key "$NUGET_API_KEY"
-
   bundle-release-assets:
-    needs: [release, publish-app, publish-nuget]
+    needs: publish-app
     runs-on: ubuntu-latest
     steps:
-      - name: Download signed NuGet packages
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: signed-nuget
-          path: release-bundle
       - name: Download studio archives
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -143,12 +139,12 @@ jobs:
   create-release:
     permissions:
       contents: write
-    needs: [release, bundle-release-assets]
+    needs: [version, bundle-release-assets]
     uses: glennawatson/actions-common/.github/workflows/workflow-common-create-release.yml@4163d14e04b89a20a15654f746828779d06cd000 # main
     with:
-      version: ${{ needs.release.outputs.semver2 }}
-      tag: ${{ needs.release.outputs.tag }}
-      target: ${{ needs.release.outputs.sourceSha }}
-      prerelease: ${{ needs.release.outputs.prerelease == 'true' }}
+      version: ${{ needs.version.outputs.semver2 }}
+      tag: ${{ needs.version.outputs.tag }}
+      target: ${{ needs.version.outputs.sourceSha }}
+      prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
       artifactName: release-assets
       assetGlob: '*'

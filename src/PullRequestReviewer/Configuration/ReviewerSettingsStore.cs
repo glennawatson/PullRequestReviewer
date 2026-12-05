@@ -64,22 +64,8 @@ public sealed class ReviewerSettingsStore : IDisposable
         await _saveGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
-            var directory = Path.GetDirectoryName(FilePath);
-            if (!string.IsNullOrWhiteSpace(directory))
-            {
-                _ = Directory.CreateDirectory(directory);
-            }
-
-            var tempFile = $"{FilePath}.tmp";
             var json = JsonSerializer.Serialize(settings, ReviewerSettingsJsonContext.Default.ReviewerSettings);
-            await File.WriteAllTextAsync(tempFile, json, cancellationToken).ConfigureAwait(false);
-
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(tempFile, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
-            File.Move(tempFile, FilePath, overwrite: true);
+            await PrivateFileWriter.WriteAllTextAsync(FilePath, json, cancellationToken).ConfigureAwait(false);
             _changed.OnNext(settings);
             return settings;
         }

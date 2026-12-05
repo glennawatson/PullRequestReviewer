@@ -1,4 +1,5 @@
-# Builds PullRequestReviewer.Web on .NET 11 RC2 and runs it on a rootless chiseled Ubuntu image.
+# Builds PullRequestReviewer.Web on .NET 11 and runs it with git, GitHub CLI, Claude Code and Codex installed,
+# so reviews run entirely inside the container.
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS build
 ARG TARGETARCH
 WORKDIR /repo
@@ -22,16 +23,38 @@ RUN dotnet publish src/PullRequestReviewer.Web/PullRequestReviewer.Web.csproj \
     --output /app/publish \
     -p:MinVerSkip=true
 
-RUN mkdir -p /data/config
+# The full (not chiseled) image is needed because the coding CLIs run on Node.js and the reviews shell out to git and gh.
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute AS runtime
+ARG CLAUDE_CODE_VERSION=latest
+ARG CODEX_VERSION=latest
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled@sha256:d65614f569196c51b093c6ca79cd15c05ca048ab3b7308add972d04b225500c8 AS runtime
+# Container CLI used when each review's agent runs in its own sibling container (see docs/setup.md).
+# podman-remote talks to a Podman socket; use --build-arg CONTAINER_CLI=docker.io for a Docker host.
+ARG CONTAINER_CLI=podman-remote
+
+RUN export DEBIAN_FRONTEND=noninteractive \
+    && apt-get update \
+    && apt-get install --yes --no-install-recommends ca-certificates git gh nodejs npm ${CONTAINER_CLI} \
+    && npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
+    && npm cache clean --force \
+    && rm -rf /var/lib/apt/lists/*
+
 WORKDIR /app
 COPY --from=build /app/publish ./
-COPY --from=build --chown=$APP_UID /data/config /home/app/.config/pull-request-reviewer
 
-ENV ASPNETCORE_URLS=http://0.0.0.0:5180
-VOLUME /home/app/.config/pull-request-reviewer
-EXPOSE 5180
+# Settings, invites and each CLI's sign-in live under /home/app so they can be kept in volumes while the root file
+# system stays read-only.
+RUN mkdir -p /home/app/.config/pull-request-reviewer /home/app/.claude /home/app/.codex /home/app/.config/gh \
+    && chown -R $APP_UID /home/app
+
+ENV CLAUDE_CONFIG_DIR=/home/app/.claude \
+    CODEX_HOME=/home/app/.codex \
+    XDG_CACHE_HOME=/tmp/.cache
+
+VOLUME ["/home/app/.config/pull-request-reviewer", "/home/app/.claude", "/home/app/.codex", "/home/app/.config/gh"]
+
+# 5180 is the owner page. 5181 is the collaborator port a tunnel points at.
+EXPOSE 5180 5181
 USER $APP_UID
 
 ENTRYPOINT ["dotnet", "/app/PullRequestReviewer.Web.dll"]

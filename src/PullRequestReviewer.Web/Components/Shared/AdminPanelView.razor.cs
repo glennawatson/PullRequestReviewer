@@ -3,6 +3,8 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Globalization;
+using System.Runtime.CompilerServices;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.Web.ViewModels;
 
@@ -12,6 +14,25 @@ namespace PullRequestReviewer.Web.Components.Shared;
 [DebuggerDisplay("AdminPanelView")]
 public partial class AdminPanelView : ReactiveInjectableComponentBase<AdminViewModel>
 {
+    /// <summary>Formats an audit time in the owner's local time.</summary>
+    /// <param name="time">Entry time.</param>
+    /// <returns>Short local date and time.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    protected static string FormatAuditTime(DateTimeOffset time) =>
+        time.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture);
+
+    /// <summary>Picks the badge style for an audit outcome.</summary>
+    /// <param name="outcome">Audit outcome.</param>
+    /// <returns>CSS class.</returns>
+    protected static string OutcomeClass(string outcome) =>
+        outcome switch
+        {
+            "success" => "badge badge-live",
+            "denied" => "badge badge-error",
+            "failure" => "badge badge-warn",
+            _ => "badge",
+        };
+
     /// <summary>Executes <see cref="AdminViewModel.AddOwnerCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
     private async Task OnAddOwnerClickedAsync()
@@ -30,6 +51,27 @@ public partial class AdminPanelView : ReactiveInjectableComponentBase<AdminViewM
         if (ViewModel is not null)
         {
             _ = await ViewModel.RemoveOwnerCommand.Execute(owner);
+        }
+    }
+
+    /// <summary>Executes <see cref="AdminViewModel.AddRepositoryCommand"/>.</summary>
+    /// <returns>A task representing command execution.</returns>
+    private async Task OnAddRepositoryClickedAsync()
+    {
+        if (ViewModel is not null)
+        {
+            _ = await ViewModel.AddRepositoryCommand.Execute();
+        }
+    }
+
+    /// <summary>Executes <see cref="AdminViewModel.RemoveRepositoryCommand"/>.</summary>
+    /// <param name="slug">Repository to remove.</param>
+    /// <returns>A task representing command execution.</returns>
+    private async Task OnRemoveRepositoryClickedAsync(string slug)
+    {
+        if (ViewModel is not null)
+        {
+            _ = await ViewModel.RemoveRepositoryCommand.Execute(slug);
         }
     }
 

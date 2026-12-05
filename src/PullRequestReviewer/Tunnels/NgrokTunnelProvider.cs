@@ -46,10 +46,10 @@ public sealed class NgrokTunnelProvider : ITunnelProvider
     /// <inheritdoc />
     public ProcessSpec? BuildAuthorizeCommand(TunnelSettings settings)
     {
+        // The authtoken is passed in NGROK_AUTHTOKEN each time the tunnel starts, so there is no separate sign-in
+        // step that would put the token on a command line.
         ArgumentNullException.ThrowIfNull(settings);
-        return string.IsNullOrWhiteSpace(settings.NgrokAuthToken)
-            ? null
-            : new ProcessSpec(BinaryName, ["config", "add-authtoken", settings.NgrokAuthToken.Trim()]);
+        return null;
     }
 
     /// <inheritdoc />
@@ -68,22 +68,29 @@ public sealed class NgrokTunnelProvider : ITunnelProvider
         return TunnelSessionHelpers.StartCliTunnelAsync(
             TunnelKind.Ngrok,
             _runner,
-            new(binary, args),
+            new(binary, args, Environment: BuildEnvironment(settings)),
             staticUri,
             cancellationToken);
     }
 
-    /// <summary>Builds <c>ngrok http</c> CLI arguments including static domain, OAuth and authtoken options.</summary>
+    /// <summary>Builds <c>ngrok http</c> CLI arguments including static domain and OAuth options.</summary>
     /// <param name="localOrigin">Local web origin.</param>
     /// <param name="settings">Tunnel settings.</param>
-    /// <returns>Argument list.</returns>
+    /// <returns>Argument list; it never contains the authtoken.</returns>
     internal static IReadOnlyList<string> BuildArguments(Uri localOrigin, TunnelSettings settings)
     {
         var portText = localOrigin.Port.ToString(CultureInfo.InvariantCulture);
         var args = new List<string> { "http", portText, "--log", "stdout" };
         CliProcessHelpers.AppendOption(args, "--url", settings.NgrokDomain);
         CliProcessHelpers.AppendOption(args, "--oauth", settings.NgrokOAuthProvider);
-        CliProcessHelpers.AppendOption(args, "--authtoken", settings.NgrokAuthToken);
         return args;
     }
+
+    /// <summary>Builds the environment carrying the ngrok authtoken, which keeps it out of the process list.</summary>
+    /// <param name="settings">Tunnel settings.</param>
+    /// <returns>Environment overrides, or <see langword="null"/> when no token is configured.</returns>
+    internal static Dictionary<string, string?>? BuildEnvironment(TunnelSettings settings) =>
+        string.IsNullOrWhiteSpace(settings.NgrokAuthToken)
+            ? null
+            : new(StringComparer.Ordinal) { ["NGROK_AUTHTOKEN"] = settings.NgrokAuthToken.Trim() };
 }

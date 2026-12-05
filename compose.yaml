@@ -4,18 +4,29 @@ services:
       context: .
       dockerfile: Dockerfile
     ports:
+      # Publish on the host's loopback only. Keep the same port numbers inside and out: the owner page checks them.
       - "127.0.0.1:5180:5180"
+      - "127.0.0.1:5181:5181"
     environment:
-      - GH_TOKEN=${GH_TOKEN:-}
+      GH_TOKEN: ${GH_TOKEN:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
     security_opt:
       - no-new-privileges:true
     cap_drop:
       - ALL
     read_only: true
     tmpfs:
-      - /tmp
+      # Pull request checkouts are written here and deleted after each review.
+      - /tmp:rw,nosuid,nodev,size=4g,mode=1777
     volumes:
       - reviewer-config:/home/app/.config/pull-request-reviewer
+      - claude-config:/home/app/.claude
+      - codex-config:/home/app/.codex
+      - gh-config:/home/app/.config/gh
 
 volumes:
   reviewer-config:
+  claude-config:
+  codex-config:
+  gh-config:

@@ -1,14 +1,21 @@
 @page "/admin"
 @rendermode InteractiveServer
 
-<PageTitle>PullRequestReviewer - Admin Mode</PageTitle>
+<PageTitle>Admin · PullRequestReviewer</PageTitle>
 
 @if (_isOwner)
 {
+    <section class="page-header">
+        <div>
+            <p class="eyebrow">Owner only</p>
+            <h1>Admin</h1>
+            <p class="muted">You decide what can be reviewed, who can ask, and when the tunnel is open. Every change is written to the audit log.</p>
+        </div>
+    </section>
+
     <AdminPanelView />
 }
-
-@if (!_isOwner)
+else
 {
     <AdminAccessDeniedView />
 }

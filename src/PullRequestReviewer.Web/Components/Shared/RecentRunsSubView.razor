@@ -2,12 +2,12 @@
 
 @if (ViewModel is { Runs.Count: 0 })
 {
-    <p class="muted">No review runs started in this session yet.</p>
+    <p class="muted empty-hint">No reviews yet.</p>
 }
 
 @if (ViewModel is { Runs.Count: > 0 })
 {
-    <div class="list-scroll" style="max-height: 220px;">
+    <div class="list-scroll list-scroll-short">
         @foreach (var run in ViewModel.Runs)
         {
             <ReviewRunRow Run="run"

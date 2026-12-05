@@ -11,9 +11,11 @@ namespace PullRequestReviewer.Execution;
 /// <param name="Arguments">Separated command-line arguments.</param>
 /// <param name="WorkingDirectory">Optional working directory for the child process.</param>
 /// <param name="Environment">Optional environment variable overrides.</param>
+/// <param name="InheritEnvironment">When <see langword="false"/>, the child process starts with only <paramref name="Environment"/> instead of a copy of this process's environment.</param>
 [DebuggerDisplay("ProcessSpec: {FileName} (Args={Arguments.Count})")]
 public sealed record ProcessSpec(
     string FileName,
     IReadOnlyList<string> Arguments,
     string? WorkingDirectory = null,
-    IReadOnlyDictionary<string, string?>? Environment = null);
+    IReadOnlyDictionary<string, string?>? Environment = null,
+    bool InheritEnvironment = true);

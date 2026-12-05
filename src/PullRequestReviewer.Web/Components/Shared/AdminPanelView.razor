@@ -4,7 +4,7 @@
 {
     @if (!string.IsNullOrWhiteSpace(ViewModel.StatusMessage))
     {
-        <div class="banner @(ViewModel.IsError ? "banner-error" : string.Empty)" style="margin-bottom: 16px;">
+        <div class="banner @(ViewModel.IsError ? "banner-error" : "banner-success")" role="status">
             @ViewModel.StatusMessage
         </div>
     }
@@ -12,53 +12,80 @@
     <div class="admin-grid">
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">GitHub Owners &amp; Local Checkouts</h2>
-                <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save Settings</button>
+                <h2 class="card-title">What can be reviewed</h2>
+                <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save</button>
             </div>
+            <p class="muted">Only repositories listed here can be reviewed, by you or by collaborators.</p>
 
             <div class="field">
-                <label for="new-owner">Allowed GitHub Org or Username</label>
+                <label for="new-owner">Whole organisations or users</label>
                 <div class="row-inline">
-                    <input id="new-owner" type="text" placeholder="e.g. reactiveui or glennawatson" @bind="ViewModel.NewOwner" />
+                    <input id="new-owner" type="text" placeholder="e.g. reactiveui" maxlength="39" @bind="ViewModel.NewOwner" />
                     <button type="button" class="btn" @onclick="OnAddOwnerClickedAsync">Add</button>
                 </div>
             </div>
-
-            @foreach (var owner in ViewModel.AllowedOwners)
-            {
-                <AllowedOwnerRow Owner="@owner" OnRemove="OnRemoveOwnerClickedAsync" />
-            }
+            <div class="tag-list">
+                @foreach (var owner in ViewModel.AllowedOwners)
+                {
+                    <AllowedOwnerRow Owner="@owner" OnRemove="OnRemoveOwnerClickedAsync" />
+                }
+            </div>
 
             <div class="field">
-                <label>Optional Local Checkout Directory Mapping (fast local clone)</label>
-                <input type="text" placeholder="Target (e.g. reactiveui or glennawatson/HyperPDF)" @bind="ViewModel.NewLocationTarget" />
-                <div class="row-inline" style="margin-top: 6px;">
-                    <input type="text" placeholder="/home/user/source/reactiveui" @bind="ViewModel.NewLocationPath" />
-                    <button type="button" class="btn" @onclick="OnAddLocationClickedAsync">Map</button>
+                <label for="new-repo">Single repositories</label>
+                <div class="row-inline">
+                    <input id="new-repo" type="text" placeholder="owner/repo" maxlength="140" @bind="ViewModel.NewRepository" />
+                    <button type="button" class="btn" @onclick="OnAddRepositoryClickedAsync">Add</button>
                 </div>
             </div>
-
-            @foreach (var loc in ViewModel.LocalLocations)
-            {
-                <LocalLocationRow Location="loc" OnRemove="OnRemoveLocationClickedAsync" />
-            }
-
-            <div class="field">
-                <label for="gh-token">Optional GitHub Token Override (blank uses gh auth token)</label>
-                <input id="gh-token" type="password" placeholder="Uses gh CLI auth when blank" @bind="ViewModel.GitHubToken" />
+            <div class="tag-list">
+                @foreach (var slug in ViewModel.AllowedRepositories)
+                {
+                    <AllowedOwnerRow Owner="@slug" OnRemove="OnRemoveRepositoryClickedAsync" />
+                }
             </div>
+
+            <label class="toggle">
+                <input type="checkbox" @bind="ViewModel.AllowGuestPrivateRepositories" />
+                <span>
+                    <strong>Let collaborators review private repositories</strong>
+                    <span class="muted">Off by default. Reviews of private code are posted to the pull request, where only people with access can read them.</span>
+                </span>
+            </label>
+
+            <details class="disclosure">
+                <summary>Local clones and GitHub token</summary>
+                <div class="field">
+                    <label for="loc-target">Local checkout to clone from (faster)</label>
+                    <input id="loc-target" type="text" placeholder="owner or owner/repo" @bind="ViewModel.NewLocationTarget" />
+                    <div class="row-inline">
+                        <input type="text" placeholder="/home/you/source/repo" aria-label="Folder" @bind="ViewModel.NewLocationPath" />
+                        <button type="button" class="btn" @onclick="OnAddLocationClickedAsync">Map</button>
+                    </div>
+                </div>
+                @foreach (var loc in ViewModel.LocalLocations)
+                {
+                    <LocalLocationRow Location="loc" OnRemove="OnRemoveLocationClickedAsync" />
+                }
+
+                <div class="field">
+                    <label for="gh-token">GitHub token override</label>
+                    <input id="gh-token" type="password" placeholder="Blank uses gh auth token" autocomplete="off" @bind="ViewModel.GitHubToken" />
+                </div>
+            </details>
         </section>
 
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">Coding CLI Agent</h2>
+                <h2 class="card-title">Coding agent</h2>
                 <span class="badge @(ViewModel.IsSelectedAgentInstalled ? "badge-live" : "badge-warn")">
-                    @(ViewModel.IsSelectedAgentInstalled ? "CLI Detected" : "CLI Not Found")
+                    @(ViewModel.IsSelectedAgentInstalled ? (ViewModel.ContainerEnabled ? "Container CLI found" : "Installed") : "Not found")
                 </span>
             </div>
+            <p class="muted">The agent runs with read-only tools on a fresh checkout. It never gets your GitHub token; the app posts the review itself.</p>
 
             <div class="field">
-                <label for="agent-kind">Agent CLI</label>
+                <label for="agent-kind">Agent</label>
                 <select id="agent-kind" @bind="ViewModel.AgentKind">
                     <option value="@AgentKind.ClaudeCode">Claude Code (claude)</option>
                     <option value="@AgentKind.Codex">OpenAI Codex CLI (codex)</option>
@@ -66,46 +93,108 @@
                 </select>
             </div>
 
-            <div class="field">
-                <label for="agent-model">Optional Model Override</label>
-                <input id="agent-model" type="text" placeholder="Leave blank for CLI default" @bind="ViewModel.AgentModel" />
+            <div class="field-row">
+                <div class="field">
+                    <label for="agent-model">Model</label>
+                    <input id="agent-model" type="text" placeholder="CLI default" @bind="ViewModel.AgentModel" />
+                </div>
+                <div class="field field-narrow">
+                    <label for="agent-timeout">Timeout (min)</label>
+                    <input id="agent-timeout" type="number" min="1" max="180" @bind="ViewModel.AgentTimeoutMinutes" />
+                </div>
             </div>
 
-            <div class="field">
-                <label for="agent-exe">Optional Executable Path Override</label>
-                <input id="agent-exe" type="text" placeholder="Auto-discovered on PATH" @bind="ViewModel.AgentExecutablePath" />
-            </div>
+            <details class="disclosure">
+                <summary>Advanced</summary>
+                <div class="field">
+                    <label for="agent-exe">Executable path</label>
+                    <input id="agent-exe" type="text" placeholder="Found on PATH" @bind="ViewModel.AgentExecutablePath" />
+                </div>
+                <div class="field">
+                    <label for="agent-args">Extra arguments</label>
+                    <input id="agent-args" type="text" placeholder="Flags that would loosen the read-only sandbox are refused" @bind="ViewModel.AgentExtraArgsText" />
+                </div>
+            </details>
 
-            <div class="field">
-                <label for="agent-args">Extra CLI Arguments</label>
-                <input id="agent-args" type="text" placeholder="Optional extra flags" @bind="ViewModel.AgentExtraArgsText" />
-            </div>
+            <label class="toggle">
+                <input type="checkbox" @bind="ViewModel.ContainerEnabled" />
+                <span>
+                    <strong>Run each review in its own container</strong>
+                    <span class="muted">Recommended. A fresh, locked-down container per review that sees only the checkout, read-only. Works with Docker, Podman, nerdctl and Finch.</span>
+                </span>
+            </label>
 
-            <div class="field">
-                <label for="agent-timeout">Review Timeout (minutes)</label>
-                <input id="agent-timeout" type="number" min="1" max="180" @bind="ViewModel.AgentTimeoutMinutes" />
-            </div>
+            @if (ViewModel.ContainerEnabled)
+            {
+                <details class="disclosure" open>
+                    <summary>Container settings</summary>
+                    <div class="field-row">
+                        <div class="field field-narrow">
+                            <label for="ctr-engine">Container CLI</label>
+                            <input id="ctr-engine" type="text" list="ctr-engines" placeholder="docker" @bind="ViewModel.ContainerEngine" />
+                            <datalist id="ctr-engines">
+                                <option value="docker"></option>
+                                <option value="podman"></option>
+                                <option value="nerdctl"></option>
+                                <option value="finch"></option>
+                            </datalist>
+                        </div>
+                        <div class="field">
+                            <label for="ctr-image">Image</label>
+                            <input id="ctr-image" type="text" placeholder="pull-request-reviewer-agent:dotnet" @bind="ViewModel.ContainerImage" />
+                        </div>
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label for="ctr-network">Network</label>
+                            <input id="ctr-network" type="text" placeholder="Engine default, e.g. prr-agents" @bind="ViewModel.ContainerNetwork" />
+                        </div>
+                        <div class="field">
+                            <label for="ctr-proxy">Egress proxy</label>
+                            <input id="ctr-proxy" type="text" placeholder="e.g. http://prr-egress:3128" @bind="ViewModel.ContainerProxy" />
+                        </div>
+                    </div>
+                    <div class="field">
+                        <label for="ctr-home">Sign-in volume</label>
+                        <input id="ctr-home" type="text" placeholder="e.g. prr-claude-home (holds the agent's login)" @bind="ViewModel.ContainerHomeVolume" />
+                    </div>
+                    <div class="field-row">
+                        <div class="field">
+                            <label for="ctr-memory">Memory (MB)</label>
+                            <input id="ctr-memory" type="number" min="256" step="256" @bind="ViewModel.ContainerMemoryMegabytes" />
+                        </div>
+                        <div class="field">
+                            <label for="ctr-pids">Process limit</label>
+                            <input id="ctr-pids" type="number" min="64" @bind="ViewModel.ContainerMaxProcesses" />
+                        </div>
+                    </div>
+                    <p class="hint">Every run uses a read-only root file system, drops all capabilities, blocks privilege escalation and has an in-memory /tmp. See docs/setup.md for images, sign-in and network allow lists.</p>
+                </details>
+            }
 
-            <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save Agent Settings</button>
+            <button type="button" class="btn btn-primary" @onclick="OnSaveClickedAsync">Save agent</button>
         </section>
 
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">Tunnel Sharing &amp; Provider Auth</h2>
+                <h2 class="card-title">Sharing tunnel</h2>
                 <span class="badge @(ViewModel.TunnelStatus.IsOpen ? "badge-live" : string.Empty)">
-                    @(ViewModel.TunnelStatus.IsOpen ? "Sharing Active" : "Closed")
+                    @(ViewModel.TunnelStatus.IsOpen ? "Open" : "Closed")
                 </span>
             </div>
+            <p class="muted">
+                Tunnels only reach the collaborator port <span class="mono">@ViewModel.GuestOrigin</span>. Admin is never reachable through a tunnel.
+            </p>
 
             <div class="field">
-                <label for="tunnel-kind">Tunnel Provider</label>
+                <label for="tunnel-kind">Provider</label>
                 <select id="tunnel-kind" @bind="ViewModel.TunnelKind">
-                    <option value="@TunnelKind.Cloudflare">Cloudflare Tunnel (cloudflared Quick or Named)</option>
-                    <option value="@TunnelKind.Ngrok">Ngrok (persistent free domain + optional OAuth)</option>
-                    <option value="@TunnelKind.DevTunnel">Microsoft Dev Tunnels (devtunnel CLI)</option>
-                    <option value="@TunnelKind.TailscaleServe">Tailscale Serve (private tailnet HTTPS)</option>
-                    <option value="@TunnelKind.TailscaleFunnel">Tailscale Funnel (public HTTPS)</option>
-                    <option value="@TunnelKind.Manual">Manual External Tunnel</option>
+                    <option value="@TunnelKind.Cloudflare">Cloudflare Tunnel (quick or named)</option>
+                    <option value="@TunnelKind.Ngrok">ngrok</option>
+                    <option value="@TunnelKind.DevTunnel">Microsoft Dev Tunnels</option>
+                    <option value="@TunnelKind.TailscaleServe">Tailscale Serve (your tailnet only)</option>
+                    <option value="@TunnelKind.TailscaleFunnel">Tailscale Funnel (public)</option>
+                    <option value="@TunnelKind.Manual">My own tunnel or proxy</option>
                 </select>
             </div>
 
@@ -125,52 +214,55 @@
                     break;
             }
 
-            <div class="row-inline" style="flex-wrap: wrap;">
-                <button type="button" class="btn" @onclick="OnAuthorizeProviderClickedAsync">Authorize Provider CLI</button>
-                <button type="button" class="btn btn-primary" @onclick="OnStartSharingClickedAsync">Start Sharing</button>
-                <button type="button" class="btn btn-danger" disabled="@(!ViewModel.TunnelStatus.IsOpen)" @onclick="OnStopSharingClickedAsync">Stop Sharing</button>
+            <div class="button-row">
+                <button type="button" class="btn btn-primary" @onclick="OnStartSharingClickedAsync">Open tunnel</button>
+                <button type="button" class="btn btn-danger" disabled="@(!ViewModel.TunnelStatus.IsOpen)" @onclick="OnStopSharingClickedAsync">Close tunnel</button>
+                <button type="button" class="btn btn-ghost" @onclick="OnAuthorizeProviderClickedAsync">Sign in to provider</button>
             </div>
 
-            @foreach (var provider in ViewModel.Providers)
-            {
-                <ProviderRow Provider="provider" />
-            }
+            <details class="disclosure">
+                <summary>Providers on this machine</summary>
+                @foreach (var provider in ViewModel.Providers)
+                {
+                    <ProviderRow Provider="provider" />
+                }
+            </details>
 
             @if (ViewModel.TunnelLogLines.Count > 0)
             {
-                <div class="terminal" style="min-height: 140px; max-height: 220px;">@string.Join('\n', ViewModel.TunnelLogLines)</div>
+                <pre class="terminal terminal-compact">@string.Join('\n', ViewModel.TunnelLogLines)</pre>
             }
         </section>
 
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">Reusable Collaborator Invites</h2>
+                <h2 class="card-title">Collaborator invites</h2>
                 @if (ViewModel.Invites.Count > 0)
                 {
-                    <button type="button" class="btn btn-danger" @onclick="OnRevokeAllInvitesClickedAsync">Revoke All</button>
+                    <button type="button" class="btn btn-danger" @onclick="OnRevokeAllInvitesClickedAsync">Revoke all</button>
                 }
             </div>
+            <p class="muted">Each invite signs one person in for up to seven days per session. Revoking an invite signs out every page using it within a minute.</p>
 
-            <p class="muted">Mint a link once per collaborator. Opening the link sets a long-lived session cookie, and the link remains reusable across sessions until you revoke it.</p>
-
-            <div class="row-inline">
-                <div class="field" style="flex: 1;">
-                    <label for="invite-label">Collaborator Label</label>
-                    <input id="invite-label" type="text" @bind="ViewModel.InviteLabel" />
+            <div class="field-row">
+                <div class="field">
+                    <label for="invite-label">Name</label>
+                    <input id="invite-label" type="text" maxlength="60" @bind="ViewModel.InviteLabel" />
                 </div>
-                <div class="field" style="width: 140px;">
-                    <label for="invite-days">Days (0 = no expiry)</label>
-                    <input id="invite-days" type="number" min="0" max="365" @bind="ViewModel.InviteDays" />
+                <div class="field field-narrow">
+                    <label for="invite-days">Days (max @ViewModel.MaxInviteDays)</label>
+                    <input id="invite-days" type="number" min="1" max="@ViewModel.MaxInviteDays" @bind="ViewModel.InviteDays" />
                 </div>
             </div>
 
-            <button type="button" class="btn btn-primary" @onclick="OnMintInviteClickedAsync">Mint Collaborator Link</button>
+            <button type="button" class="btn btn-primary" @onclick="OnMintInviteClickedAsync">Create invite link</button>
 
             @if (!string.IsNullOrWhiteSpace(ViewModel.LatestInviteUrl))
             {
                 <div class="field">
-                    <label>Shareable Collaborator Link</label>
-                    <input type="text" readonly value="@ViewModel.LatestInviteUrl" class="mono" />
+                    <label for="invite-url">Invite link (shown once)</label>
+                    <input id="invite-url" type="text" readonly value="@ViewModel.LatestInviteUrl" class="mono" />
+                    <span class="hint">The token sits after <span class="mono">#</span>, so it never reaches tunnel or server logs.</span>
                 </div>
             }
 
@@ -178,6 +270,40 @@
             {
                 <InviteRow Invite="invite" OnRevoke="OnRevokeInviteClickedAsync" />
             }
+        </section>
+
+        <section class="card card-wide">
+            <div class="card-header">
+                <h2 class="card-title">Security audit log</h2>
+                <span class="badge">@ViewModel.AuditEntries.Count recent</span>
+            </div>
+            <p class="muted">Sign-ins, refused requests, reviews, tunnel and settings changes. The full log goes to the server's logging output under the <span class="mono">PullRequestReviewer.Audit</span> category.</p>
+
+            <div class="table-scroll">
+                <table class="audit-table">
+                    <thead>
+                        <tr>
+                            <th scope="col">Time</th>
+                            <th scope="col">Event</th>
+                            <th scope="col">Outcome</th>
+                            <th scope="col">Actor</th>
+                            <th scope="col">Details</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var entry in ViewModel.AuditEntries)
+                        {
+                            <tr>
+                                <td class="mono nowrap">@FormatAuditTime(entry.Time)</td>
+                                <td class="mono">@entry.Category.@entry.Action</td>
+                                <td><span class="@OutcomeClass(entry.Outcome)">@entry.Outcome</span></td>
+                                <td>@entry.Actor</td>
+                                <td class="muted">@entry.Target @entry.Detail @entry.Source</td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
         </section>
     </div>
 }

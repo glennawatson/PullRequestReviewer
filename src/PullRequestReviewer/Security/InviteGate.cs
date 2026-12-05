@@ -9,6 +9,7 @@ using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using PullRequestReviewer.Configuration;
 
 namespace PullRequestReviewer.Security;
 
@@ -19,11 +20,23 @@ public sealed class InviteGate : IDisposable
     /// <summary>Byte length of generated random tokens.</summary>
     private const int TokenRandomBytes = 24;
 
-    /// <summary>Default lifetime in days for a redeemed browser session cookie.</summary>
-    private const int SessionCookieDays = 30;
+    /// <summary>Longest lifetime in days for a redeemed browser session cookie.</summary>
+    private const int SessionCookieDays = 7;
 
     /// <summary>Character length of short invitation identifiers.</summary>
     private const int InviteIdLength = 10;
+
+    /// <summary>Most live browser sessions kept per invite; the oldest are dropped first.</summary>
+    private const int MaxSessionsPerInvite = 10;
+
+    /// <summary>Longest token accepted; real tokens are 36 characters, so anything far longer is rejected before hashing.</summary>
+    private const int MaxTokenChars = 128;
+
+    /// <summary>Lifetime used when an invite is minted without one.</summary>
+    private static readonly TimeSpan DefaultInviteLifetime = TimeSpan.FromDays(7);
+
+    /// <summary>Longest lifetime an invite may have; every invite expires.</summary>
+    private static readonly TimeSpan MaxInviteLifetime = TimeSpan.FromDays(30);
 
     /// <summary>Clock provider.</summary>
     private readonly TimeProvider _timeProvider;
@@ -74,6 +87,9 @@ public sealed class InviteGate : IDisposable
     /// <summary>Gets the default session cookie lifetime in days.</summary>
     public static int DefaultSessionDays => SessionCookieDays;
 
+    /// <summary>Gets the longest lifetime an invite may have.</summary>
+    public static TimeSpan MaximumInviteLifetime => MaxInviteLifetime;
+
     /// <summary>Gets the current list of collaborator invitations.</summary>
     public IReadOnlyList<InviteRecord> CurrentInvites => _invitesSignal.Value;
 
@@ -82,17 +98,18 @@ public sealed class InviteGate : IDisposable
 
     /// <summary>Mints a reusable collaborator <c>prr_...</c> access token that stays valid until <paramref name="lifetime"/> elapses or the owner revokes it.</summary>
     /// <param name="label">Collaborator label.</param>
-    /// <param name="lifetime">Optional validity duration; <see langword="null"/> or non-positive creates a non-expiring invite valid until revoked.</param>
+    /// <param name="lifetime">Validity duration; <see langword="null"/> or non-positive uses 7 days, and anything over <see cref="MaximumInviteLifetime"/> is capped.</param>
     /// <returns>Minted metadata record and raw secret token.</returns>
     public (InviteRecord Record, string SecretToken) MintInvite(string label, TimeSpan? lifetime)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        var cleanLabel = string.IsNullOrWhiteSpace(label) ? "collaborator" : label.Trim();
+        var cleanLabel = CleanLabel(label);
         var id = Guid.NewGuid().ToString("N")[..InviteIdLength];
         var rawToken = $"prr_{CreateUrlSafeSecret()}";
         var tokenHash = HashToken(rawToken);
         var now = _timeProvider.GetUtcNow();
-        DateTimeOffset? expiresAt = lifetime is { } span && span > TimeSpan.Zero ? now.Add(span) : null;
+        var span = lifetime is { } requested && requested > TimeSpan.Zero ? requested : DefaultInviteLifetime;
+        DateTimeOffset? expiresAt = now.Add(span > MaxInviteLifetime ? MaxInviteLifetime : span);
 
         InviteRecord record;
         IReadOnlyList<InviteRecord> snapshot;
@@ -121,7 +138,7 @@ public sealed class InviteGate : IDisposable
     {
         sessionToken = null;
         guestLabel = null;
-        if (string.IsNullOrWhiteSpace(inviteToken))
+        if (string.IsNullOrWhiteSpace(inviteToken) || inviteToken.Length > MaxTokenChars)
         {
             return false;
         }
@@ -146,6 +163,8 @@ public sealed class InviteGate : IDisposable
                 ? exp
                 : now.AddDays(SessionCookieDays);
 
+            RemoveExpiredSessionsLocked(now);
+            TrimSessionsForInviteLocked(matched.Id);
             _sessions[sessionHash] = new(sessionHash, matched.Id, matched.Label, cookieExpiry);
             PersistLocked();
 
@@ -158,64 +177,67 @@ public sealed class InviteGate : IDisposable
         return true;
     }
 
-    /// <summary>Validates a direct <c>Bearer prr_...</c> collaborator token on API calls without requiring a browser cookie.</summary>
-    /// <param name="inviteToken">Raw collaborator token.</param>
-    /// <param name="guestLabel">Authenticated collaborator label on success.</param>
-    /// <returns><see langword="true"/> when valid and unexpired.</returns>
-    public bool TryValidateInviteToken(string? inviteToken, [NotNullWhen(true)] out string? guestLabel)
-    {
-        guestLabel = null;
-        if (string.IsNullOrWhiteSpace(inviteToken))
-        {
-            return false;
-        }
-
-        var candidateHash = HashToken(inviteToken.Trim());
-        var now = _timeProvider.GetUtcNow();
-        lock (_lock)
-        {
-            if (FindValidInviteLocked(candidateHash, now) is not { } matched)
-            {
-                return false;
-            }
-
-            guestLabel = matched.Label;
-            return true;
-        }
-    }
-
-    /// <summary>Validates an active guest session cookie token, ensuring its parent invite has not expired or been revoked.</summary>
+    /// <summary>Validates a guest session cookie, ensuring its invite still exists and has not expired.</summary>
     /// <param name="sessionToken">Raw session cookie value.</param>
-    /// <param name="guestLabel">Resolved collaborator label when valid.</param>
+    /// <param name="guest">The signed-in collaborator when valid.</param>
     /// <returns><see langword="true"/> when the session and its parent invite are valid.</returns>
-    public bool TryValidateSession(string? sessionToken, [NotNullWhen(true)] out string? guestLabel)
+    public bool TryValidateSession(string? sessionToken, [NotNullWhen(true)] out GuestSession? guest)
     {
-        guestLabel = null;
-        if (string.IsNullOrWhiteSpace(sessionToken))
+        guest = null;
+        if (string.IsNullOrWhiteSpace(sessionToken) || sessionToken.Length > MaxTokenChars)
         {
             return false;
         }
 
         var hash = HashToken(sessionToken.Trim());
-        var now = _timeProvider.GetUtcNow();
+        lock (_lock)
+        {
+            if (TryGetLiveSessionLocked(hash, _timeProvider.GetUtcNow()) is not { } session)
+            {
+                return false;
+            }
+
+            guest = new(session.InviteId, session.Label, session.SessionHash);
+            return true;
+        }
+    }
+
+    /// <summary>Checks whether the session with <paramref name="sessionHash"/> is still live, so open Blazor circuits end when it is revoked or expires.</summary>
+    /// <param name="sessionHash">Session hash from <see cref="GuestSession.SessionHash"/>.</param>
+    /// <returns><see langword="true"/> while the session and its invite are valid.</returns>
+    public bool IsSessionActive(string? sessionHash)
+    {
+        if (string.IsNullOrWhiteSpace(sessionHash))
+        {
+            return false;
+        }
 
         lock (_lock)
         {
-            if (_sessions.TryGetValue(hash, out var session)
-                && now < session.ExpiresAt
-                && _invites.TryGetValue(session.InviteId, out var parent)
-                && (parent.ExpiresAt is null || now < parent.ExpiresAt))
-            {
-                guestLabel = session.Label;
-                return true;
-            }
+            return TryGetLiveSessionLocked(sessionHash, _timeProvider.GetUtcNow()) is not null;
+        }
+    }
 
-            if (_sessions.Remove(hash))
-            {
-                PersistLocked();
-            }
-
+    /// <summary>Ends one browser session when its collaborator signs out, so a copied cookie stops working too.</summary>
+    /// <param name="sessionToken">Raw session cookie value.</param>
+    /// <returns><see langword="true"/> when a live session was removed.</returns>
+    public bool EndSession(string? sessionToken)
+    {
+        if (string.IsNullOrWhiteSpace(sessionToken) || sessionToken.Length > MaxTokenChars)
+        {
             return false;
+        }
+
+        var hash = HashToken(sessionToken.Trim());
+        lock (_lock)
+        {
+            if (!_sessions.Remove(hash))
+            {
+                return false;
+            }
+
+            PersistLocked();
+            return true;
         }
     }
 
@@ -270,6 +292,16 @@ public sealed class InviteGate : IDisposable
     /// <returns>Public record.</returns>
     private static InviteRecord ToPublicRecord(PersistedInviteEntry entry) =>
         new(entry.Id, entry.Label, entry.CreatedAt, entry.ExpiresAt, entry.AccessCount, entry.LastUsedAt);
+
+    /// <summary>Trims and defaults an invite label.</summary>
+    /// <param name="label">Raw label.</param>
+    /// <returns>Label of at most 60 characters.</returns>
+    private static string CleanLabel(string? label)
+    {
+        const int maxLabelChars = 60;
+        var clean = string.IsNullOrWhiteSpace(label) ? "collaborator" : label.Trim();
+        return clean.Length > maxLabelChars ? clean[..maxLabelChars] : clean;
+    }
 
     /// <summary>Generates a URL-safe random token body.</summary>
     /// <returns>Base64url random string.</returns>
@@ -334,6 +366,62 @@ public sealed class InviteGate : IDisposable
         return matched.ExpiresAt is { } exp && now >= exp ? null : matched;
     }
 
+    /// <summary>Finds a session that is unexpired and whose invite still exists and is unexpired.</summary>
+    /// <param name="sessionHash">Session hash.</param>
+    /// <param name="now">Current time.</param>
+    /// <returns>The live session, or <see langword="null"/>.</returns>
+    private PersistedGuestSession? TryGetLiveSessionLocked(string sessionHash, DateTimeOffset now) =>
+        _sessions.TryGetValue(sessionHash, out var session)
+        && now < session.ExpiresAt
+        && _invites.TryGetValue(session.InviteId, out var parent)
+        && (parent.ExpiresAt is null || now < parent.ExpiresAt)
+            ? session
+            : null;
+
+    /// <summary>Removes every expired session.</summary>
+    /// <param name="now">Current time.</param>
+    private void RemoveExpiredSessionsLocked(DateTimeOffset now)
+    {
+        List<string>? expired = null;
+        foreach (var pair in _sessions)
+        {
+            if (now >= pair.Value.ExpiresAt || !_invites.ContainsKey(pair.Value.InviteId))
+            {
+                (expired ??= []).Add(pair.Key);
+            }
+        }
+
+        foreach (var key in expired ?? [])
+        {
+            _ = _sessions.Remove(key);
+        }
+    }
+
+    /// <summary>Drops the oldest sessions of <paramref name="inviteId"/> so one more fits under <see cref="MaxSessionsPerInvite"/>.</summary>
+    /// <param name="inviteId">Invite ID.</param>
+    private void TrimSessionsForInviteLocked(string inviteId)
+    {
+        var owned = new List<PersistedGuestSession>();
+        foreach (var session in _sessions.Values)
+        {
+            if (string.Equals(session.InviteId, inviteId, StringComparison.Ordinal))
+            {
+                owned.Add(session);
+            }
+        }
+
+        if (owned.Count < MaxSessionsPerInvite)
+        {
+            return;
+        }
+
+        owned.Sort(static (a, b) => a.ExpiresAt.CompareTo(b.ExpiresAt));
+        for (var i = 0; i <= owned.Count - MaxSessionsPerInvite; i++)
+        {
+            _ = _sessions.Remove(owned[i].SessionHash);
+        }
+    }
+
     /// <summary>Removes all guest sessions originating from <paramref name="inviteId"/>.</summary>
     /// <param name="inviteId">Invitation ID.</param>
     private void RemoveSessionsForInviteLocked(string inviteId)
@@ -394,7 +482,8 @@ public sealed class InviteGate : IDisposable
 
             foreach (var invite in store.Invites)
             {
-                _invites[invite.Id] = invite;
+                // Invites saved before expiry became mandatory get the maximum lifetime from their creation time.
+                _invites[invite.Id] = invite.ExpiresAt is null ? invite with { ExpiresAt = invite.CreatedAt.Add(MaxInviteLifetime) } : invite;
             }
 
             foreach (var session in store.Sessions)
@@ -405,6 +494,10 @@ public sealed class InviteGate : IDisposable
         catch (JsonException)
         {
             // Ignore corrupted file and start clean.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Unreadable file: start with no invites, which fails closed.
         }
         catch (IOException)
         {
@@ -422,27 +515,17 @@ public sealed class InviteGate : IDisposable
 
         try
         {
-            var directory = Path.GetDirectoryName(_filePath);
-            if (!string.IsNullOrWhiteSpace(directory))
-            {
-                _ = Directory.CreateDirectory(directory);
-            }
-
-            var tempPath = $"{_filePath}.tmp";
             var payload = new PersistedInviteStore([.. _invites.Values], [.. _sessions.Values]);
             var json = JsonSerializer.Serialize(payload, InviteStoreJsonContext.Default.PersistedInviteStore);
-            File.WriteAllText(tempPath, json);
-
-            if (!OperatingSystem.IsWindows())
-            {
-                File.SetUnixFileMode(tempPath, UnixFileMode.UserRead | UnixFileMode.UserWrite);
-            }
-
-            File.Move(tempPath, _filePath, overwrite: true);
+            PrivateFileWriter.WriteAllText(_filePath, json);
         }
         catch (IOException)
         {
             // Keep in-memory state working if disk write is unavailable.
+        }
+        catch (UnauthorizedAccessException)
+        {
+            // Keep in-memory state working if the file is not writable.
         }
     }
 }

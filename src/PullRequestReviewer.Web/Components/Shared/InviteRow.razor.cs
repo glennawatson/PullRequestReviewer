@@ -28,9 +28,12 @@ public partial class InviteRow : ComponentBase
         get
         {
             var expiry = Invite.ExpiresAt is { } exp
-                ? string.Create(CultureInfo.InvariantCulture, $"Expires {exp.ToLocalTime():yyyy-MM-dd HH:mm}")
-                : "Active until revoked";
-            return string.Create(CultureInfo.InvariantCulture, $"{expiry} · Sign-ins: {Invite.AccessCount}");
+                ? string.Create(CultureInfo.InvariantCulture, $"Expires {exp.ToLocalTime():d MMM yyyy, HH:mm}")
+                : "No expiry";
+            var lastUsed = Invite.LastUsedAt is { } used
+                ? string.Create(CultureInfo.InvariantCulture, $"last sign-in {used.ToLocalTime():d MMM, HH:mm}")
+                : "never used";
+            return string.Create(CultureInfo.InvariantCulture, $"{expiry} · {Invite.AccessCount} sign-ins · {lastUsed}");
         }
     }
 

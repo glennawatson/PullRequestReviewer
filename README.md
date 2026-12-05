@@ -4,8 +4,6 @@
 [![Duplicated Lines (%)](https://sonarcloud.io/api/project_badges/measure?project=glennawatson_PullRequestReviewer&metric=duplicated_lines_density)](https://sonarcloud.io/summary/new_code?id=glennawatson_PullRequestReviewer)
 [![Vulnerabilities](https://sonarcloud.io/api/project_badges/measure?project=glennawatson_PullRequestReviewer&metric=vulnerabilities)](https://sonarcloud.io/summary/new_code?id=glennawatson_PullRequestReviewer)
 [![Security Rating](https://sonarcloud.io/api/project_badges/measure?project=glennawatson_PullRequestReviewer&metric=security_rating)](https://sonarcloud.io/summary/new_code?id=glennawatson_PullRequestReviewer)
-[![NuGet](https://img.shields.io/nuget/v/PullRequestReviewer.svg?logo=nuget&label=PullRequestReviewer)](https://www.nuget.org/packages/PullRequestReviewer/)
-[![Downloads](https://img.shields.io/nuget/dt/PullRequestReviewer.svg?logo=nuget&label=downloads)](https://www.nuget.org/packages/PullRequestReviewer/)
 [![GitHub stars](https://img.shields.io/github/stars/glennawatson/PullRequestReviewer?style=social)](https://github.com/glennawatson/PullRequestReviewer/stargazers)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
@@ -17,15 +15,11 @@
 
 # PullRequestReviewer
 
-On-demand AI pull request reviewer library and ReactiveUI Blazor Server studio for .NET 10 and .NET 11 on Linux, Windows and macOS. Pick a repository or paste `owner/repo#42`, check out the pull request into an isolated temporary folder, dispatch your local coding CLI (`claude`, `codex` or `agy`) with full access to your local dev tools, let the agent submit its GitHub review via `gh pr review`, and delete the temporary folder when it finishes.
+Get a quick AI review of a GitHub pull request from your own coding agent (`claude`, `codex` or `agy`), and let a trusted developer ask for one through a secure tunnel. The agent only reads the code. The review is posted to GitHub as a comment and never approves.
 
 ## Install
 
-```sh
-dotnet add package PullRequestReviewer
-```
-
-Prebuilt self-contained web archives are published on [GitHub releases](https://github.com/glennawatson/PullRequestReviewer/releases):
+Download the archive for your system from [GitHub releases](https://github.com/glennawatson/PullRequestReviewer/releases):
 
 | System | Archive |
 | --- | --- |
@@ -33,89 +27,50 @@ Prebuilt self-contained web archives are published on [GitHub releases](https://
 | Windows (x64 and ARM64) | `PullRequestReviewer-win-x64.zip`, `PullRequestReviewer-win-arm64.zip` |
 | macOS (Apple silicon) | `PullRequestReviewer-osx-arm64.tar.gz` |
 
-Sign in to GitHub CLI (`gh auth login`) and at least one coding CLI (`claude`, `codex` or `agy`) on the host machine, then run the web studio from source:
+Before you start:
+
+1. Sign in to GitHub CLI with `gh auth login`.
+2. Sign in to at least one coding CLI: `claude`, `codex` or `agy`.
+
+Extract the archive and run `PullRequestReviewer.Web` (`PullRequestReviewer.Web.exe` on Windows).
+
+### Run in Docker or Podman
 
 ```sh
-dotnet run --project src/PullRequestReviewer.Web/PullRequestReviewer.Web.csproj -c Release -f net11.0
+docker compose up -d --build
 ```
 
-By default the studio listens on `http://127.0.0.1:5180`.
+This runs the app, GitHub CLI, Claude Code and Codex in one locked-down container, reachable only from your computer. To give every review its own container, sign in with a subscription or an API key, and limit which sites agents can reach, follow the [setup guide](docs/setup.md).
 
-## How a review run works
+## Use it
 
-`PullRequestReviewDispatcher` keeps the workflow direct:
+Open `http://127.0.0.1:5180` in your browser.
 
-1. **Clone into a temporary folder.** Uses `git clone` from a mapped local directory when configured in `ReviewerSettings.LocalLocations`, or `gh repo clone` otherwise, followed by `gh pr checkout <number>`.
-2. **Dispatch the selected `ICodingAgent`.** Launches `ClaudeCodeAgent` (`claude`), `CodexAgent` (`codex`) or `AntigravityAgent` (`agy`) in that temporary folder so the agent can run `dotnet`, `npm`, `git`, `gh` or any other local tool it needs.
-3. **Post the GitHub review directly.** The agent approves good changes with `gh pr review --approve` or leaves feedback with `gh pr review --comment` (or `--request-changes`).
-4. **Clean up.** Deletes the temporary checkout folder as soon as the agent exits while streaming live output lines over `IObservable<string>`.
+1. Go to **Admin** and add the GitHub organisations, users or single repositories you want to review.
+2. Go back to the studio, pick a repository and a pull request, or paste `owner/repo#42` or a pull request link.
+3. Start the review and watch the output. The review link appears when it is posted.
 
-## Library usage with ReactiveUI.Primitives and Refit
+## Share with another developer
 
-```csharp
-using PullRequestReviewer.Agents;
-using PullRequestReviewer.Configuration;
-using PullRequestReviewer.Execution;
-using PullRequestReviewer.GitHub;
+1. In **Admin**, pick a tunnel and start sharing. Choose one that checks who visitors are, such as Microsoft Dev Tunnels without anonymous access, or a Cloudflare Quick Tunnel with allowed emails.
+2. Mint an invite and send the link privately. Invites last 7 days by default and 30 days at most.
+3. The other developer opens the link and can request reviews of what you allowed. They cannot open Admin or see your runs.
+4. Revoke the invite or stop sharing to end their access straight away.
 
-var runner = new SystemProcessRunner();
-using var settingsStore = new ReviewerSettingsStore(
-    ReviewerSettings.Default with
-    {
-        AllowedOwners = ["reactiveui", "glennawatson"],
-        LocalLocations = [new("glennawatson", "/home/you/source/glennawatson")],
-        Agent = AgentSettings.Default with { Kind = AgentKind.ClaudeCode },
-    },
-    filePath: null);
+You stay in charge: only you can start tunnels, mint invites, and choose which organisations and repositories are available. Private repositories stay hidden from invited developers unless you allow them.
 
-var (gitHubApi, httpClient) = GitHubClientHelpers.CreateClient(
-    new SocketsHttpHandler(),
-    ct => GitHubClientHelpers.ResolveTokenAsync(settingsStore.Current, runner, ct));
-using var ownedClient = httpClient;
-using var index = new RepositoryIndex(gitHubApi, settingsStore, runner);
-using var dispatcher = new PullRequestReviewDispatcher(settingsStore, runner);
+## Stay safe
 
-await index.SyncAsync(CancellationToken.None);
+- Run PullRequestReviewer on a computer only you use.
+- Turn on **Run each review in its own container** in Admin for reviews of code you do not trust. See the [setup guide](docs/setup.md).
+- Send invite links privately and revoke them when you are done.
+- Every sign-in, refusal, review, invite and tunnel change is logged to the console as JSON. Save the console output if you need a permanent audit record. The latest entries also appear in **Admin**.
 
-var run = dispatcher.Dispatch(new PullRequestTarget("reactiveui", "ReactiveUI", 412));
-using var subscription = run.OutputLines.Subscribe(Console.WriteLine);
-await run.Completion;
-```
+To report a vulnerability, see [SECURITY.md](SECURITY.md).
 
-## ReactiveUI Blazor Studio and Admin Mode
+## Contributing
 
-`PullRequestReviewer.Web` is built on `ReactiveUI`, `ReactiveUI.Blazor`, `ReactiveUI.Primitives`, `ReactiveUI.SourceGenerators` and `ReactiveUI.Binding`:
-
-- **Review Studio (`/`).** Debounced repository typeahead (`CreateTypeaheadStream` with prefix, substring and camelCase initials such as `hpl` for `HyperPDFLibrary`), open pull request list, direct `owner/repo#42` or GitHub PR URL input, `ReactiveCommand` actions, and live streaming terminal output.
-- **Admin Mode (`/admin`, localhost owner only).** Manage allowed GitHub organisations and personal usernames, map local checkout folders, choose the coding CLI and model, authorize tunnel CLIs, start or stop external sharing, and mint or revoke reusable collaborator invite links.
-- **Tunnel providers (`ITunnelProvider`).** Built-in providers cover Cloudflare Quick and Named Tunnels (`cloudflared`), Ngrok persistent free domains and OAuth (`ngrok`), Microsoft Dev Tunnels (`devtunnel`), Tailscale Serve and Funnel (`tailscale`), and manual external reverse proxies.
-- **Localhost vs tunnel isolation.** Direct loopback connections get full Review Studio and Admin Mode access. Tunneled requests carrying forwarding headers (`Cf-Connecting-Ip`, `X-Forwarded-*`, `Forwarded`, `X-Tunnel-Authorization`) sign in once via a reusable SHA-256 hashed collaborator link (`/invite/prr_...`) to store a long-lived HTTP-only session cookie (`prr_session`) or pass `Authorization: Bearer prr_...`, and can never open `/admin` or `/api/admin/*`.
-
-## Run in a container
-
-```sh
-docker compose up --build
-```
-
-`compose.yaml` binds `127.0.0.1:5180:5180` on the host and persists settings in a named volume.
-
-## Build and test
-
-Install the .NET 11 SDK and .NET 10 runtime to build and test both target frameworks:
-
-```sh
-cd src
-dotnet build PullRequestReviewer.slnx -c Release
-dotnet test --project tests/PullRequestReviewer.Tests/PullRequestReviewer.Tests.csproj -c Release
-```
-
-To package a self-contained release archive in `artifacts/archives/`:
-
-```sh
-dotnet run --file src/tools/Publish.cs -- linux-x64
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for bug reports and pull request guidelines.
+See [CONTRIBUTING.md](CONTRIBUTING.md) to build from source, run the tests or report a bug.
 
 ## Licence
 

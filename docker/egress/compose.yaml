@@ -1,0 +1,47 @@
+# Creates the "prr-agents" network and the "prr-egress" allow-list proxy for agent containers.
+#
+#   docker compose -f docker/egress/compose.yaml up -d
+#   podman compose -f docker/egress/compose.yaml up -d
+#
+# Then in Admin > Coding agent > Container settings, set Network to "prr-agents" and Egress proxy to
+# "http://prr-egress:3128". See docs/setup.md.
+
+name: prr-egress
+
+services:
+  egress:
+    image: docker.io/ubuntu/squid:latest
+    container_name: prr-egress
+    restart: unless-stopped
+    # Forwards stop signals to Squid, which the image's start script does not do on its own.
+    init: true
+    networks:
+      - agents
+      - outside
+    volumes:
+      - ./squid.conf:/etc/squid/squid.conf:ro,z
+      - ./allowed-domains.txt:/etc/squid/allowed-domains.txt:ro,z
+    read_only: true
+    # Docker mounts tmpfs as root with mode 0755, which Squid's unprivileged "proxy" user cannot write to. Podman does
+    # not accept uid= here, so the in-memory log folder uses the sticky, shared mode that both engines support.
+    tmpfs:
+      - /var/spool/squid:rw,nosuid,nodev
+      - /var/log/squid:rw,nosuid,nodev,mode=1777
+      - /run:rw,nosuid,nodev
+      - /tmp:rw,nosuid,nodev
+    cap_drop:
+      - ALL
+    # Squid starts as root and then switches to its own user.
+    cap_add:
+      - SETUID
+      - SETGID
+    security_opt:
+      - no-new-privileges:true
+
+networks:
+  # Internal: containers on it cannot reach anything except other containers on it, such as the proxy.
+  agents:
+    name: prr-agents
+    internal: true
+  outside:
+    name: prr-egress-outside

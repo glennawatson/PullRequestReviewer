@@ -21,6 +21,9 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
     /// <summary>Maximum number of terminal lines kept in the active run viewport.</summary>
     private const int MaxVisibleLogLines = 600;
 
+    /// <summary>Requester used until the page sets the signed-in user; it can see no runs and no private repositories.</summary>
+    private static readonly ReviewRequester SignedOut = ReviewRequester.Guest("signed-out", "signed out");
+
     /// <summary>Repository catalog service.</summary>
     private readonly RepositoryIndex _repositoryIndex;
 
@@ -45,6 +48,12 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
     /// <summary>Mutable buffer backing <see cref="LiveLogLines"/> snapshots.</summary>
     private readonly List<string> _logBuffer = [];
 
+    /// <summary>Latest unfiltered run list from the dispatcher.</summary>
+    private IReadOnlyList<ReviewRun> _allRuns = [];
+
+    /// <summary>Latest unfiltered repository matches.</summary>
+    private IReadOnlyList<GitHubRepository> _allMatches = [];
+
     /// <summary>Atomic disposal guard.</summary>
     private int _disposed;
 
@@ -68,13 +77,14 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
         AllowedOwners = initialSettings.AllowedOwners;
         ActiveAgentKind = initialSettings.Agent.Kind;
         TunnelStatus = tunnelHost.Current;
-        MatchingRepositories = RepositoryMatcher.Search(repositoryIndex.Current, string.Empty);
-        Runs = dispatcher.CurrentRuns;
     }
 
-    /// <summary>Gets or sets the caller label stamped onto dispatched review runs.</summary>
+    /// <summary>Gets a value indicating whether the current user is the machine owner.</summary>
+    public bool IsOwner => Requester.IsOwner;
+
+    /// <summary>Gets or sets who is using this view. It decides which runs and repositories show, and whose name goes on new reviews.</summary>
     [Reactive]
-    public partial string CallerLabel { get; set; } = "owner";
+    public partial ReviewRequester Requester { get; set; } = SignedOut;
 
     /// <summary>Gets or sets the search query, <c>owner/repo#42</c> shorthand, or GitHub pull request URL.</summary>
     [Reactive]
@@ -260,7 +270,18 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
 
         _subscriptions.Add(_repositoryIndex
             .CreateTypeaheadStream(queryStream, TimeSpan.FromMilliseconds(TypeaheadQuietMilliseconds))
-            .Subscribe(repos => MatchingRepositories = repos));
+            .Subscribe(repos =>
+            {
+                _allMatches = repos;
+                MatchingRepositories = FilterRepositories(repos);
+            }));
+
+        _subscriptions.Add(this.WhenAnyValue(static x => x.Requester).Subscribe(_ =>
+        {
+            MatchingRepositories = FilterRepositories(_allMatches);
+            ApplyRuns(_allRuns);
+            this.RaisePropertyChanged(nameof(IsOwner));
+        }));
 
         _subscriptions.Add(this.WhenAnyValue(static x => x.SearchQuery)
             .Subscribe(q => DirectTarget = RepositoryMatcher.TryParsePullRequest(q, out var parsed) ? parsed : null));
@@ -283,7 +304,8 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
     /// <param name="canStartStream">Observable gating review execution.</param>
     private void WireCommands(IObservable<bool> canStartStream)
     {
-        SyncRepositoriesCommand = ReactiveCommand.CreateFromTask(SyncRepositoriesCoreAsync);
+        // Only the owner may spend GitHub API calls on a full sync; collaborators see the owner's last sync.
+        SyncRepositoriesCommand = ReactiveCommand.CreateFromTask(SyncRepositoriesCoreAsync, this.WhenAnyValue(static x => x.IsOwner));
         SelectRepositoryCommand = ReactiveCommand.CreateFromTask<GitHubRepository, IReadOnlyList<GitHubPullRequest>>(SelectRepositoryCoreAsync);
         SelectPullRequestCommand = ReactiveCommand.Create<GitHubPullRequest>(pr =>
         {
@@ -291,8 +313,14 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
             ManualPullNumber = pr.Number.ToString(CultureInfo.InvariantCulture);
         });
         StartReviewCommand = ReactiveCommand.Create(StartReviewCore, canStartStream);
-        CancelReviewCommand = ReactiveCommand.Create<string, bool>(_dispatcher.Cancel);
-        SelectRunCommand = ReactiveCommand.Create<ReviewRun>(run => SelectedRun = run);
+        CancelReviewCommand = ReactiveCommand.Create<string, bool>(runId => _dispatcher.Cancel(runId, Requester));
+        SelectRunCommand = ReactiveCommand.Create<ReviewRun>(run =>
+        {
+            if (Requester.CanAccess(run))
+            {
+                SelectedRun = run;
+            }
+        });
 
         _subscriptions.Add(SyncRepositoriesCommand);
         _subscriptions.Add(SelectRepositoryCommand);
@@ -313,22 +341,50 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
 
         _subscriptions.Add(_tunnelHost.Status.Subscribe(status => TunnelStatus = status));
 
-        _subscriptions.Add(_dispatcher.Runs.Subscribe(runs =>
-        {
-            Runs = runs;
-            if (SelectedRun is null && runs.Count > 0)
-            {
-                SelectedRun = runs[0];
-            }
-        }));
-
-        _subscriptions.Add(_dispatcher.RunUpdated.Subscribe(_ => this.RaisePropertyChanged(nameof(Runs))));
         _subscriptions.Add(this.WhenAnyValue(static x => x.SelectedRun).Subscribe(AttachSelectedRunStream));
+        _subscriptions.Add(_dispatcher.Runs.Subscribe(ApplyRuns));
+        _subscriptions.Add(_dispatcher.RunUpdated.Subscribe(_ => this.RaisePropertyChanged(nameof(Runs))));
+    }
 
-        if (_dispatcher.CurrentRuns.Count > 0)
+    /// <summary>Shows only the runs <see cref="Requester"/> may see, and drops a selection they may not.</summary>
+    /// <param name="runs">All runs, newest first.</param>
+    private void ApplyRuns(IReadOnlyList<ReviewRun> runs)
+    {
+        _allRuns = runs;
+        var visible = PullRequestReviewDispatcher.FilterVisibleRuns(runs, Requester);
+        Runs = visible;
+
+        if (SelectedRun is { } selected && !Requester.CanAccess(selected))
         {
-            SelectedRun = _dispatcher.CurrentRuns[0];
+            SelectedRun = null;
         }
+
+        if (SelectedRun is null && visible.Count > 0)
+        {
+            SelectedRun = visible[0];
+        }
+    }
+
+    /// <summary>Hides private repositories from collaborators unless the owner allows them.</summary>
+    /// <param name="repositories">Matching repositories.</param>
+    /// <returns>Repositories <see cref="Requester"/> may pick.</returns>
+    private IReadOnlyList<GitHubRepository> FilterRepositories(IReadOnlyList<GitHubRepository> repositories)
+    {
+        if (Requester.IsOwner || _settingsStore.Current.AllowGuestPrivateRepositories)
+        {
+            return repositories;
+        }
+
+        var visible = new List<GitHubRepository>(repositories.Count);
+        foreach (var repository in repositories)
+        {
+            if (!repository.IsPrivate)
+            {
+                visible.Add(repository);
+            }
+        }
+
+        return visible;
     }
 
     /// <summary>Switches <see cref="LiveLogLines"/> to stream output from <paramref name="run"/>.</summary>
@@ -378,6 +434,11 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
     /// <returns>Indexed repositories.</returns>
     private async Task<IReadOnlyList<GitHubRepository>> SyncRepositoriesCoreAsync(CancellationToken cancellationToken)
     {
+        if (!Requester.IsOwner)
+        {
+            return _repositoryIndex.Current;
+        }
+
         IsBusy = true;
         IsError = false;
         StatusMessage = "Syncing repositories from GitHub...";
@@ -455,10 +516,9 @@ public sealed partial class ReviewStudioViewModel : ReactiveObject, IDisposable
         try
         {
             IsError = false;
-            var label = string.IsNullOrWhiteSpace(CallerLabel) ? "owner" : CallerLabel;
-            var run = _dispatcher.Dispatch(target, label);
+            var run = _dispatcher.Dispatch(target, Requester);
             SelectedRun = run;
-            StatusMessage = $"Dispatched {run.AgentKind} on {target.RepoSlug}#{target.PullNumber}.";
+            StatusMessage = $"Started a {run.AgentKind} review of {target.RepoSlug}#{target.PullNumber}.";
             return run;
         }
         catch (Exception ex)

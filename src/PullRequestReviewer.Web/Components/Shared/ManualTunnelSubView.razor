@@ -3,7 +3,8 @@
 @if (ViewModel is not null)
 {
     <div class="field">
-        <label>External Public Base URL</label>
-        <input type="text" placeholder="https://pr-review.example.com" @bind="ViewModel.PublicBaseUrl" />
+        <label for="manual-url">Public URL</label>
+        <input id="manual-url" type="text" placeholder="https://pr-review.example.com" @bind="ViewModel.PublicBaseUrl" />
+        <span class="hint">Point your tunnel or proxy at <span class="mono">@ViewModel.GuestOrigin</span>, never at the owner port.</span>
     </div>
 }

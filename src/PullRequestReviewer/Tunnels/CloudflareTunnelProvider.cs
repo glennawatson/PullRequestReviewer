@@ -67,7 +67,7 @@ public sealed class CloudflareTunnelProvider : ITunnelProvider
         return TunnelSessionHelpers.StartCliTunnelAsync(
             TunnelKind.Cloudflare,
             _runner,
-            new(binary, args),
+            new(binary, args, Environment: BuildEnvironment(settings)),
             configuredUri,
             cancellationToken);
     }
@@ -75,12 +75,13 @@ public sealed class CloudflareTunnelProvider : ITunnelProvider
     /// <summary>Builds Quick Tunnel or Named Tunnel arguments for <c>cloudflared</c>.</summary>
     /// <param name="localOrigin">Local web origin.</param>
     /// <param name="settings">Tunnel settings.</param>
-    /// <returns>Argument list.</returns>
+    /// <returns>Argument list; it never contains the tunnel token.</returns>
     internal static IReadOnlyList<string> BuildArguments(Uri localOrigin, TunnelSettings settings)
     {
         if (!string.IsNullOrWhiteSpace(settings.CloudflareTunnelToken))
         {
-            return [TunnelSubcommand, "--no-autoupdate", "run", "--token", settings.CloudflareTunnelToken.Trim()];
+            // The token is passed in TUNNEL_TOKEN so it does not show in the process list.
+            return [TunnelSubcommand, "--no-autoupdate", "run"];
         }
 
         var args = new List<string> { TunnelSubcommand, "--no-autoupdate", "--url", localOrigin.ToString().TrimEnd('/') };
@@ -92,9 +93,17 @@ public sealed class CloudflareTunnelProvider : ITunnelProvider
             }
 
             args.Add("--allowed-mail");
-            args.Add(email.Trim());
+            args.Add(CliProcessHelpers.RequireOptionValue(email, "--allowed-mail"));
         }
 
         return args;
     }
+
+    /// <summary>Builds the environment carrying a Named Tunnel token.</summary>
+    /// <param name="settings">Tunnel settings.</param>
+    /// <returns>Environment overrides, or <see langword="null"/> for a Quick Tunnel.</returns>
+    internal static Dictionary<string, string?>? BuildEnvironment(TunnelSettings settings) =>
+        string.IsNullOrWhiteSpace(settings.CloudflareTunnelToken)
+            ? null
+            : new(StringComparer.Ordinal) { ["TUNNEL_TOKEN"] = settings.CloudflareTunnelToken.Trim() };
 }

@@ -3,16 +3,31 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
     <base href="/" />
     <title>PullRequestReviewer</title>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="alternate icon" href="/favicon.ico" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="stylesheet" href="/app.css" />
-    <HeadOutlet />
+    @* Matches the pages' render mode so their <PageTitle> keeps updating once they turn interactive. *@
+    <HeadOutlet @rendermode="InteractiveServer" />
 </head>
 <body>
     <Routes />
+
+    @* Blazor toggles classes on this element while reconnecting. Supplying it keeps the default dialog, which uses
+       inline styles, from being injected, so the Content Security Policy can keep forbidding inline styles. *@
+    <div id="components-reconnect-modal" class="reconnect-modal" aria-live="assertive">
+        <div class="reconnect-card">
+            <div class="spinner" aria-hidden="true"></div>
+            <p class="reconnect-show">Connection lost. Reconnecting...</p>
+            <p class="reconnect-failed">Could not reconnect. Reload the page to continue.</p>
+            <p class="reconnect-rejected">This session has ended. Reload the page to sign in again.</p>
+        </div>
+    </div>
+
     <script src="_framework/blazor.web.js"></script>
 </body>
 </html>

@@ -14,7 +14,7 @@ namespace PullRequestReviewer.Tests.TestDoubles;
 internal sealed class FakeProcessRunner : IProcessRunner
 {
     /// <summary>Custom handler invoked for each <see cref="RunAsync"/> call.</summary>
-    private readonly Func<ProcessSpec, IObserver<string>?, ProcessResult> _runHandler;
+    private readonly Func<ProcessSpec, IObserver<string>?, CancellationToken, Task<ProcessResult>> _runHandler;
 
     /// <summary>Output lines emitted immediately when <see cref="StartAsync"/> launches a long-lived process.</summary>
     private readonly IReadOnlyList<string> _daemonLines;
@@ -33,6 +33,16 @@ internal sealed class FakeProcessRunner : IProcessRunner
     /// <param name="daemonLines">Lines emitted by <see cref="StartAsync"/>.</param>
     public FakeProcessRunner(
         Func<ProcessSpec, IObserver<string>?, ProcessResult> runHandler,
+        IReadOnlyList<string> daemonLines)
+        : this(WrapSync(runHandler), daemonLines)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="FakeProcessRunner"/> class with an asynchronous handler, so a test can hold a process open.</summary>
+    /// <param name="runHandler">Callback producing a <see cref="ProcessResult"/> per command.</param>
+    /// <param name="daemonLines">Lines emitted by <see cref="StartAsync"/>.</param>
+    public FakeProcessRunner(
+        Func<ProcessSpec, IObserver<string>?, CancellationToken, Task<ProcessResult>> runHandler,
         IReadOnlyList<string> daemonLines)
     {
         ArgumentNullException.ThrowIfNull(runHandler);
@@ -53,8 +63,7 @@ internal sealed class FakeProcessRunner : IProcessRunner
         ArgumentNullException.ThrowIfNull(spec);
         cancellationToken.ThrowIfCancellationRequested();
         _invocations.Enqueue(spec);
-        var result = _runHandler(spec, outputObserver);
-        return Task.FromResult(result);
+        return _runHandler(spec, outputObserver, cancellationToken);
     }
 
     /// <inheritdoc />
@@ -74,6 +83,16 @@ internal sealed class FakeProcessRunner : IProcessRunner
         }
 
         return Task.FromResult<IRunningProcess>(running);
+    }
+
+    /// <summary>Adapts a synchronous handler.</summary>
+    /// <param name="runHandler">Synchronous handler.</param>
+    /// <returns>Asynchronous handler.</returns>
+    private static Func<ProcessSpec, IObserver<string>?, CancellationToken, Task<ProcessResult>> WrapSync(
+        Func<ProcessSpec, IObserver<string>?, ProcessResult> runHandler)
+    {
+        ArgumentNullException.ThrowIfNull(runHandler);
+        return (spec, observer, _) => Task.FromResult(runHandler(spec, observer));
     }
 
     /// <summary>In-memory long-lived process handle.</summary>

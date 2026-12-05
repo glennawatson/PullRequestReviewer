@@ -9,11 +9,11 @@ using PullRequestReviewer.Web.Security;
 
 namespace PullRequestReviewer.Web.Components.Pages;
 
-/// <summary>Owner-only Admin Mode page.</summary>
+/// <summary>Owner-only Admin Mode page. The middleware already blocks collaborators; this check covers in-app navigation.</summary>
 [DebuggerDisplay("Admin: Owner={_isOwner}")]
 public partial class Admin : ComponentBase
 {
-    /// <summary>Whether the caller is verified as the localhost owner.</summary>
+    /// <summary>Whether the caller is the owner.</summary>
     private bool _isOwner;
 
     /// <summary>Gets or sets the cascading authentication state.</summary>
@@ -25,11 +25,11 @@ public partial class Admin : ComponentBase
     {
         if (AuthStateTask is null)
         {
+            _isOwner = false;
             return;
         }
 
         var state = await AuthStateTask.ConfigureAwait(true);
-        var role = state.User.FindFirst(RequestAccessHelpers.RoleClaimType)?.Value;
-        _isOwner = string.Equals(role, RequestAccessHelpers.OwnerRoleValue, StringComparison.Ordinal);
+        _isOwner = RequestAccessHelpers.ToRequester(state.User) is { IsOwner: true };
     }
 }

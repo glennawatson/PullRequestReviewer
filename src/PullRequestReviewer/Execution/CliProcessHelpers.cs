@@ -13,6 +13,22 @@ public static class CliProcessHelpers
     /// <summary>Punctuation trimmed from the end of announced URLs in log lines.</summary>
     private static readonly char[] TrailingPunctuation = ['.', ',', ';', ')', ']', '"', '\'', '>'];
 
+    /// <summary>Operating system, locale and proxy variables a coding CLI needs to start and reach its model service.</summary>
+    private static readonly HashSet<string> AgentVariableNames =
+    [
+        with(StringComparer.OrdinalIgnoreCase),
+        "PATH", "HOME", "USER", "LOGNAME", "LANG", "LANGUAGE", "TERM", "TZ", "TMPDIR", "TEMP", "TMP",
+        "XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME", "XDG_RUNTIME_DIR",
+        "HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "ALL_PROXY", "SSL_CERT_FILE", "SSL_CERT_DIR", "NODE_EXTRA_CA_CERTS",
+        "SystemRoot", "SystemDrive", "windir", "USERPROFILE", "USERNAME", "APPDATA", "LOCALAPPDATA", "ProgramData",
+        "ProgramFiles", "ProgramFiles(x86)", "CommonProgramFiles", "ComSpec", "PATHEXT", "HOMEDRIVE", "HOMEPATH",
+        "NUMBER_OF_PROCESSORS", "PROCESSOR_ARCHITECTURE", "OS",
+        "CODEX_HOME", "CLAUDE_CONFIG_DIR", "CLAUDE_CODE_OAUTH_TOKEN", "OPENAI_API_KEY", "OPENAI_BASE_URL", "GEMINI_API_KEY",
+    ];
+
+    /// <summary>Prefixes of locale and coding CLI sign-in variables passed to the agent.</summary>
+    private static readonly string[] AgentVariablePrefixes = ["LC_", "ANTHROPIC_"];
+
     /// <summary>Resolves an explicit executable path or searches <c>PATH</c> and common OS binary directories.</summary>
     /// <param name="explicitExecutable">Optional explicit executable path or command override.</param>
     /// <param name="defaultCommand">Default command name when <paramref name="explicitExecutable"/> is blank.</param>
@@ -51,6 +67,7 @@ public static class CliProcessHelpers
     /// <param name="arguments">Destination argument list.</param>
     /// <param name="flag">Option flag such as <c>--model</c>.</param>
     /// <param name="value">Optional flag value.</param>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="value"/> starts with <c>-</c>, which the CLI would read as another option.</exception>
     public static void AppendOption(List<string> arguments, string flag, string? value)
     {
         ArgumentNullException.ThrowIfNull(arguments);
@@ -62,7 +79,24 @@ public static class CliProcessHelpers
         }
 
         arguments.Add(flag);
-        arguments.Add(value.Trim());
+        arguments.Add(RequireOptionValue(value, flag));
+    }
+
+    /// <summary>Trims <paramref name="value"/> and refuses one that a CLI would parse as an option instead of a value.</summary>
+    /// <param name="value">Option value.</param>
+    /// <param name="flag">Option the value belongs to, for the error message.</param>
+    /// <returns>The trimmed value.</returns>
+    /// <exception cref="ArgumentException">Thrown when the value starts with <c>-</c> or contains a line break.</exception>
+    public static string RequireOptionValue(string value, string flag)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var trimmed = value.Trim();
+        if (trimmed.StartsWith('-') || trimmed.Contains('\n', StringComparison.Ordinal) || trimmed.Contains('\r', StringComparison.Ordinal))
+        {
+            throw new ArgumentException($"The value for {flag} cannot start with '-' or contain a line break.", nameof(value));
+        }
+
+        return trimmed;
     }
 
     /// <summary>Appends all non-whitespace entries from <paramref name="extraArguments"/> to <paramref name="arguments"/>.</summary>
@@ -86,16 +120,53 @@ public static class CliProcessHelpers
 
     /// <summary>Builds non-interactive Git and GitHub CLI environment variables.</summary>
     /// <param name="gitHubToken">Optional GitHub bearer token.</param>
-    /// <returns>Environment dictionary disabling interactive terminal prompts.</returns>
+    /// <returns>Environment dictionary disabling interactive terminal prompts and Git LFS downloads.</returns>
     public static Dictionary<string, string?> BuildGitEnvironment(string? gitHubToken)
     {
-        var env = new Dictionary<string, string?>(StringComparer.Ordinal) { ["GH_PROMPT_DISABLED"] = "1", ["GIT_TERMINAL_PROMPT"] = "0" };
+        var env = new Dictionary<string, string?>(StringComparer.Ordinal) { ["GH_PROMPT_DISABLED"] = "1", ["GIT_TERMINAL_PROMPT"] = "0", ["GIT_LFS_SKIP_SMUDGE"] = "1" };
 
         if (!string.IsNullOrWhiteSpace(gitHubToken))
         {
             var token = gitHubToken.Trim();
             env["GH_TOKEN"] = token;
             env["GITHUB_TOKEN"] = token;
+        }
+
+        return env;
+    }
+
+    /// <summary>Copies only the variables a coding CLI needs to run and sign in from <paramref name="source"/>.</summary>
+    /// <param name="source">Variables to filter, normally this process's environment.</param>
+    /// <returns>Environment for a child started with <see cref="ProcessSpec.InheritEnvironment"/> set to <see langword="false"/>; GitHub tokens and other secrets are never copied.</returns>
+    public static Dictionary<string, string?> BuildAgentEnvironment(IReadOnlyDictionary<string, string?> source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (var pair in source)
+        {
+            if (IsAllowedAgentVariable(pair.Key))
+            {
+                env[pair.Key] = pair.Value;
+            }
+        }
+
+        env["GH_PROMPT_DISABLED"] = "1";
+        env["GIT_TERMINAL_PROMPT"] = "0";
+        env["GIT_LFS_SKIP_SMUDGE"] = "1";
+        return env;
+    }
+
+    /// <summary>Reads this process's environment into a dictionary.</summary>
+    /// <returns>Current environment variables.</returns>
+    public static Dictionary<string, string?> ReadCurrentEnvironment()
+    {
+        var env = new Dictionary<string, string?>(StringComparer.Ordinal);
+        foreach (System.Collections.DictionaryEntry entry in Environment.GetEnvironmentVariables())
+        {
+            if (entry.Key is string key)
+            {
+                env[key] = entry.Value as string;
+            }
         }
 
         return env;
@@ -255,4 +326,27 @@ public static class CliProcessHelpers
         || url.Contains("learn.microsoft.com", StringComparison.OrdinalIgnoreCase)
         || url.Contains("aka.ms/", StringComparison.OrdinalIgnoreCase)
         || url.Contains("ngrok.com/docs", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Checks whether <paramref name="name"/> is an operating system, locale, proxy or coding CLI sign-in variable.</summary>
+    /// <param name="name">Environment variable name.</param>
+    /// <returns><see langword="true"/> when the agent may receive it.</returns>
+    private static bool IsAllowedAgentVariable(string name) =>
+        AgentVariableNames.Contains(name) || StartsWithAny(name, AgentVariablePrefixes);
+
+    /// <summary>Checks whether <paramref name="name"/> starts with any of <paramref name="prefixes"/>, ignoring case.</summary>
+    /// <param name="name">Variable name.</param>
+    /// <param name="prefixes">Allowed prefixes.</param>
+    /// <returns><see langword="true"/> on a match.</returns>
+    private static bool StartsWithAny(string name, string[] prefixes)
+    {
+        foreach (var prefix in prefixes)
+        {
+            if (name.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }

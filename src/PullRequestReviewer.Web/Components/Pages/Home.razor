@@ -1,6 +1,24 @@
 @page "/"
 @rendermode InteractiveServer
 
-<PageTitle>PullRequestReviewer - Review Studio</PageTitle>
+<PageTitle>Review Studio · PullRequestReviewer</PageTitle>
 
-<ReviewStudioView CallerLabel="@_callerLabel" IsLocalOwner="@_isOwner" />
+@if (Requester is { } requester)
+{
+    <section class="page-header">
+        <div>
+            <p class="eyebrow">@(requester.IsOwner ? "Owner" : "Collaborator")</p>
+            <h1>Review Studio</h1>
+            <p class="muted">Pick an open pull request, start a review, and watch the agent work. The review is posted to the pull request as a comment.</p>
+        </div>
+    </section>
+
+    <ReviewStudioView Requester="requester" />
+}
+else
+{
+    <section class="card empty-state">
+        <h1 class="card-title">Your session has ended</h1>
+        <p class="muted">The invite was revoked or the session expired. Reload the page, or ask the host for a new invite link.</p>
+    </section>
+}

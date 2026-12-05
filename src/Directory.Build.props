@@ -12,7 +12,6 @@
     <Company>Glenn Watson and Contributors</Company>
     <Product>PullRequestReviewer</Product>
     <Copyright>Copyright (c) Glenn Watson and Contributors</Copyright>
-    <PackageLicenseExpression>MIT</PackageLicenseExpression>
     <RepositoryUrl>https://github.com/glennawatson/PullRequestReviewer</RepositoryUrl>
     <RepositoryType>git</RepositoryType>
     <NeutralResourcesLanguage>en</NeutralResourcesLanguage>
@@ -42,7 +41,6 @@
 
   <PropertyGroup Condition="'$(IsTestProject)' == 'true'">
     <OutputType>Exe</OutputType>
-    <IsPackable>false</IsPackable>
     <TestingPlatformDotnetTestSupport>true</TestingPlatformDotnetTestSupport>
     <TUnitImplicitUsings>true</TUnitImplicitUsings>
     <TUnitAssertionsImplicitUsings>true</TUnitAssertionsImplicitUsings>
@@ -66,10 +64,5 @@
     <PackageReference Include="StyleSharp.Analyzers" PrivateAssets="all" />
     <PackageReference Include="PerformanceSharp.Analyzers" PrivateAssets="all" />
     <PackageReference Include="SecuritySharp.Analyzers" PrivateAssets="all" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <None Include="$(MSBuildThisFileDirectory)..\LICENSE" Pack="true" PackagePath="\" Visible="false" />
-    <None Include="$(MSBuildThisFileDirectory)..\LICENSE_THIRDPARTY" Pack="true" PackagePath="\" Visible="false" />
   </ItemGroup>
 </Project>

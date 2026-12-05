@@ -32,25 +32,39 @@ public sealed class ReviewRun : IDisposable
     /// <param name="id">Unique run identifier.</param>
     /// <param name="target">Target pull request.</param>
     /// <param name="agentKind">Selected coding agent.</param>
-    /// <param name="triggeredBy">Caller label.</param>
+    /// <param name="requester">Who asked for the review.</param>
     /// <param name="startedAt">UTC timestamp when queued.</param>
     public ReviewRun(
         string id,
         PullRequestTarget target,
         AgentKind agentKind,
-        string triggeredBy,
+        ReviewRequester requester,
         DateTimeOffset startedAt)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(id);
         ArgumentNullException.ThrowIfNull(target);
-        ArgumentException.ThrowIfNullOrWhiteSpace(triggeredBy);
+        ArgumentNullException.ThrowIfNull(requester);
 
         Id = id;
         Target = target;
         AgentKind = agentKind;
-        TriggeredBy = triggeredBy;
+        TriggeredBy = requester.Label;
+        RequesterId = requester.Id;
+        IsGuestRun = !requester.IsOwner;
         StartedAt = startedAt;
     }
+
+    /// <summary>Gets the identity of the requester, used for limits and to decide who may see the run.</summary>
+    public string RequesterId { get; }
+
+    /// <summary>Gets a value indicating whether an invited collaborator started the run.</summary>
+    public bool IsGuestRun { get; }
+
+    /// <summary>Gets the link to the posted GitHub review once the run completes.</summary>
+    public Uri? ReviewUrl { get; private set; }
+
+    /// <summary>Gets a value indicating whether the run is queued or running.</summary>
+    public bool IsActive => Status is ReviewRunStatus.Queued or ReviewRunStatus.Running;
 
     /// <summary>Gets the unique run identifier.</summary>
     public string Id { get; }
@@ -144,4 +158,8 @@ public sealed class ReviewRun : IDisposable
         _status.OnNext(finalStatus);
         _outputLines.OnCompleted();
     }
+
+    /// <summary>Records the link to the review posted on GitHub.</summary>
+    /// <param name="reviewUrl">Posted review URL.</param>
+    internal void SetReviewUrl(Uri reviewUrl) => ReviewUrl = reviewUrl;
 }

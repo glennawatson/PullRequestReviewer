@@ -8,12 +8,19 @@ using PullRequestReviewer.Execution;
 
 namespace PullRequestReviewer.Agents;
 
-/// <summary><see cref="ICodingAgent"/> implementation for OpenAI Codex (<c>codex</c>).</summary>
+/// <summary><see cref="ICodingAgent"/> implementation for OpenAI Codex CLI (<c>codex</c>).</summary>
 [DebuggerDisplay("CodexAgent")]
 public sealed class CodexAgent : ICodingAgent
 {
     /// <summary>Default CLI command name.</summary>
     private const string DefaultBinary = "codex";
+
+    /// <summary>Options this agent sets itself; Admin Mode extra arguments may not override them.</summary>
+    private static readonly string[] LockedOptions =
+    [
+        "--sandbox", "-s", "--cd", "-C", "--output-last-message", "-o", "--config", "-c", "--profile", "-p",
+        "--full-auto", "--add-dir", "--dangerously-bypass-approvals-and-sandbox",
+    ];
 
     /// <inheritdoc />
     public AgentKind Kind => AgentKind.Codex;
@@ -29,23 +36,34 @@ public sealed class CodexAgent : ICodingAgent
     }
 
     /// <inheritdoc />
-    public ProcessSpec CreateReviewProcess(
-        string workingDirectory,
-        string prompt,
-        AgentSettings settings,
-        IReadOnlyDictionary<string, string?> environment)
+    public ProcessSpec CreateReviewProcess(AgentReviewRequest request)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(workingDirectory);
-        ArgumentException.ThrowIfNullOrWhiteSpace(prompt);
-        ArgumentNullException.ThrowIfNull(settings);
-        ArgumentNullException.ThrowIfNull(environment);
+        ArgumentNullException.ThrowIfNull(request);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.WorkingDirectory);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.Prompt);
+        ArgumentException.ThrowIfNullOrWhiteSpace(request.ReviewOutputPath);
 
+        var settings = request.Settings;
         var command = CliProcessHelpers.ChooseCommand(settings.ExecutablePath, DefaultBinary);
-        var args = new List<string> { "exec", "--dangerously-bypass-approvals-and-sandbox", "--cd", workingDirectory };
-        CliProcessHelpers.AppendOption(args, "--model", settings.Model);
-        CliProcessHelpers.AppendAll(args, settings.ExtraArguments);
-        args.Add(prompt);
 
-        return new(command, args, workingDirectory, environment);
+        // The read-only sandbox blocks writes and network access for commands the model runs. Ignoring the user
+        // config keeps the owner's own MCP servers away from untrusted pull request content.
+        var args = new List<string>
+        {
+            "exec",
+            "--sandbox", "read-only",
+            "--skip-git-repo-check",
+            "--ephemeral",
+            "--ignore-user-config",
+            "--cd", request.WorkingDirectory,
+            "--output-last-message", request.ReviewOutputPath,
+        };
+
+        CliProcessHelpers.AppendOption(args, "--model", settings.Model);
+        args.AddRange(AgentArgumentGuard.RequireSafe(settings.ExtraArguments, LockedOptions));
+        args.Add("--");
+        args.Add(request.Prompt);
+
+        return new(command, args, request.WorkingDirectory, request.Environment, InheritEnvironment: false);
     }
 }

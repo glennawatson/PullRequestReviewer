@@ -7,7 +7,7 @@ body:
     id: version
     attributes:
       label: Version
-      description: Enter the PullRequestReviewer package version, container digest or source commit.
+      description: Enter the PullRequestReviewer release version or source commit.
     validations:
       required: true
   - type: input

@@ -1,0 +1,32 @@
+# Hosts agent containers may reach over HTTPS. A leading dot also allows every subdomain.
+# Keep only what your reviews need. Remove a block to close it. Changes apply when the proxy restarts.
+
+# Claude Code (API key or subscription token)
+.anthropic.com
+.claude.ai
+.claude.com
+
+# Codex (API key or ChatGPT sign-in)
+.openai.com
+.chatgpt.com
+
+# Antigravity CLI with a Gemini API key
+generativelanguage.googleapis.com
+
+# Optional: read public GitHub code and docs (agents never get your GitHub token)
+github.com
+api.github.com
+.githubusercontent.com
+
+# Optional: package feeds, so agents can look up dependencies
+# (Squid refuses a host that a leading-dot entry already covers, so list each domain once.)
+.nuget.org
+registry.npmjs.org
+pypi.org
+files.pythonhosted.org
+proxy.golang.org
+sum.golang.org
+index.crates.io
+static.crates.io
+repo.maven.apache.org
+repo1.maven.org

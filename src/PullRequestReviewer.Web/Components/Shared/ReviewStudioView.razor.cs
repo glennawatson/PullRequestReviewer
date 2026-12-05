@@ -4,30 +4,31 @@
 
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
+using PullRequestReviewer.Agents;
 using PullRequestReviewer.GitHub;
 using PullRequestReviewer.Web.ViewModels;
 
 namespace PullRequestReviewer.Web.Components.Shared;
 
 /// <summary>Reactive Blazor component for the main Pull Request Review Studio.</summary>
-[DebuggerDisplay("ReviewStudioView: Caller={CallerLabel}")]
+[DebuggerDisplay("ReviewStudioView: {Requester}")]
 public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewStudioViewModel>
 {
-    /// <summary>Default placeholder text shown in the live terminal before a run starts.</summary>
+    /// <summary>Default placeholder text shown in the live output before a run starts.</summary>
     private const string DefaultTerminalHint =
-        "Select a pull request and click 'Review Pull Request Now'. The coding agent checks out the PR into a temp folder, "
-        + "runs any dev tools it needs, posts its review with gh pr review, and cleans up.";
+        "Pick a pull request and start a review. The app checks it out into a temporary folder, the coding agent reads it "
+        + "with read-only tools, and the app posts the agent's review as a comment. The folder is deleted afterwards.";
 
     /// <summary>Tracks whether the initial background repository sync has been triggered.</summary>
     private bool _initialSyncTriggered;
 
-    /// <summary>Gets or sets the authenticated caller label.</summary>
+    /// <summary>Gets or sets the signed-in user.</summary>
     [Parameter]
-    public string CallerLabel { get; set; } = "owner";
+    [EditorRequired]
+    public required ReviewRequester Requester { get; set; }
 
-    /// <summary>Gets or sets a value indicating whether the caller is the direct localhost owner.</summary>
-    [Parameter]
-    public bool IsLocalOwner { get; set; } = true;
+    /// <summary>Gets a value indicating whether the owner is signed in.</summary>
+    protected bool IsLocalOwner => Requester.IsOwner;
 
     /// <summary>Gets the terminal output text or default instructions.</summary>
     protected string TerminalText =>
@@ -41,7 +42,7 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
         base.OnParametersSet();
         if (ViewModel is not null)
         {
-            ViewModel.CallerLabel = CallerLabel;
+            ViewModel.Requester = Requester;
         }
     }
 
@@ -51,6 +52,7 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
         await base.OnAfterRenderAsync(firstRender).ConfigureAwait(true);
         if (!firstRender
             || _initialSyncTriggered
+            || !Requester.IsOwner
             || ViewModel is not { MatchingRepositories.Count: 0, AllowedOwners.Count: > 0 })
         {
             return;

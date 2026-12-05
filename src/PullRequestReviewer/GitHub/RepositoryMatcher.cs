@@ -139,6 +139,29 @@ public static class RepositoryMatcher
         return TryParsePullRequestUri(trimmed, out target) || TryParseShorthand(trimmed, out target);
     }
 
+    /// <summary>Parses an <c>owner/repo</c> slug with valid GitHub identifiers.</summary>
+    /// <param name="input">Raw slug.</param>
+    /// <param name="owner">Owner when valid.</param>
+    /// <param name="repo">Repository when valid.</param>
+    /// <returns><see langword="true"/> for a valid slug.</returns>
+    public static bool TryParseRepositorySlug(string? input, [NotNullWhen(true)] out string? owner, [NotNullWhen(true)] out string? repo)
+    {
+        owner = null;
+        repo = null;
+        const int slugSegments = 2;
+        var parts = input?.Trim().Split('/');
+        if (parts is not { Length: slugSegments }
+            || !PullRequestTarget.IsValidSegment(parts[0])
+            || !PullRequestTarget.IsValidSegment(parts[1]))
+        {
+            return false;
+        }
+
+        owner = parts[0];
+        repo = parts[1];
+        return true;
+    }
+
     /// <summary>Parses a <c>https://github.com/owner/repo/pull/42</c> URL.</summary>
     /// <param name="trimmed">Trimmed input text.</param>
     /// <param name="target">Parsed target when valid.</param>

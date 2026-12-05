@@ -13,97 +13,105 @@ using PullRequestReviewer.Web.Security;
 
 namespace PullRequestReviewer.Web.Endpoints;
 
-/// <summary>Maps invite redemption, session sign-out, review dispatch, and owner status HTTP endpoints.</summary>
+/// <summary>Maps invite sign-in, sign-out, review dispatch, and owner status HTTP endpoints.</summary>
 public static class WebEndpoints
 {
+    /// <summary>Audit category for sign-in events.</summary>
+    private const string AuthCategory = "auth";
+
+    /// <summary>Gets the name of the rate limiting policy applied to invite redemption.</summary>
+    public static string RedeemRateLimitPolicy => "redeem";
+
     /// <summary>Registers Minimal API endpoints on <paramref name="app"/>.</summary>
     /// <param name="app">Endpoint route builder.</param>
     public static void MapReviewerEndpoints(IEndpointRouteBuilder app)
     {
         ArgumentNullException.ThrowIfNull(app);
 
-        _ = app.MapGet("/healthz", static () => TypedResults.Ok("ok"));
-        _ = app.MapGet("/invite/{token}", RedeemInviteLink);
-        _ = app.MapPost("/auth/redeem", RedeemInviteFormAsync);
-        _ = app.MapPost("/auth/logout", LogoutGuest);
+        _ = app.MapGet("/healthz", static () => TypedResults.Text("ok"));
+        _ = app.MapGet("/invite", static () => TypedResults.Content(SignInPage.Render(showError: false), "text/html; charset=utf-8"));
+        _ = app.MapPost("/auth/redeem", RedeemInviteFormAsync).RequireRateLimiting(RedeemRateLimitPolicy).DisableAntiforgery();
+        _ = app.MapPost("/auth/logout", LogoutGuest).DisableAntiforgery();
         _ = app.MapPost("/api/reviews", TriggerReview);
         _ = app.MapGet("/api/admin/status", GetAdminStatus);
     }
 
-    /// <summary>Redeems a single-use invite token from a <c>/invite/{token}</c> URL and sets the session cookie.</summary>
-    /// <param name="token">Raw invite token.</param>
+    /// <summary>Exchanges an invite token posted from the sign-in page for a session cookie.</summary>
     /// <param name="context">Current HTTP context.</param>
     /// <param name="inviteGate">Invite gate.</param>
-    /// <param name="timeProvider">Clock provider.</param>
-    /// <returns>Redirect result.</returns>
-    internal static RedirectHttpResult RedeemInviteLink(
-        string token,
-        HttpContext context,
-        InviteGate inviteGate,
-        TimeProvider timeProvider)
-    {
-        if (!inviteGate.TryRedeemInvite(token, out var sessionToken, out _))
-        {
-            return TypedResults.Redirect("/?inviteError=1");
-        }
-
-        RequestAccessHelpers.IssueSessionCookie(context, sessionToken, timeProvider.GetUtcNow());
-        return TypedResults.Redirect("/");
-    }
-
-    /// <summary>Redeems a single-use invite token submitted from the HTML invite form.</summary>
-    /// <param name="context">Current HTTP context.</param>
-    /// <param name="inviteGate">Invite gate.</param>
+    /// <param name="ports">Listener ports.</param>
+    /// <param name="auditLog">Security audit log.</param>
     /// <param name="timeProvider">Clock provider.</param>
     /// <returns>Redirect result.</returns>
     internal static async Task<RedirectHttpResult> RedeemInviteFormAsync(
         HttpContext context,
         InviteGate inviteGate,
+        ListenerPorts ports,
+        SecurityAuditLog auditLog,
         TimeProvider timeProvider)
     {
-        var form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
-        var token = form["token"].ToString();
-        if (!inviteGate.TryRedeemInvite(token, out var sessionToken, out _))
+        // The owner never needs an invite, and cookies issued on the owner port would be useless to a collaborator.
+        if (!RequestAccessHelpers.IsGuestListener(context, ports) || !context.Request.HasFormContentType)
         {
+            return TypedResults.Redirect("/");
+        }
+
+        var form = await context.Request.ReadFormAsync(context.RequestAborted).ConfigureAwait(false);
+        var source = RequestAccessHelpers.DescribeSource(context, ports);
+        if (!inviteGate.TryRedeemInvite(form["token"].ToString(), out var sessionToken, out var label))
+        {
+            _ = auditLog.Record(AuthCategory, "invite.redeem", AuditOutcomes.Denied, "anonymous", source, target: null, "Invite token unknown, expired or revoked.");
             return TypedResults.Redirect("/?inviteError=1");
         }
 
+        _ = auditLog.Record(AuthCategory, "invite.redeem", AuditOutcomes.Success, label, source, target: null, "Session cookie issued.");
         RequestAccessHelpers.IssueSessionCookie(context, sessionToken, timeProvider.GetUtcNow());
         return TypedResults.Redirect("/");
     }
 
-    /// <summary>Clears the guest session cookie and redirects to the root page.</summary>
+    /// <summary>Ends the collaborator's session on the server, clears the cookie and returns to the sign-in page.</summary>
     /// <param name="context">Current HTTP context.</param>
+    /// <param name="inviteGate">Invite gate.</param>
+    /// <param name="ports">Listener ports.</param>
+    /// <param name="auditLog">Security audit log.</param>
     /// <returns>Redirect result.</returns>
-    internal static RedirectHttpResult LogoutGuest(HttpContext context)
+    internal static RedirectHttpResult LogoutGuest(HttpContext context, InviteGate inviteGate, ListenerPorts ports, SecurityAuditLog auditLog)
     {
-        context.Response.Cookies.Delete(RequestAccessHelpers.SessionCookieName, new CookieOptions { Path = "/" });
+        if (context.Request.Cookies.TryGetValue(RequestAccessHelpers.SessionCookieName, out var sessionToken)
+            && inviteGate.EndSession(sessionToken))
+        {
+            var label = context.User.Identity?.Name ?? "collaborator";
+            _ = auditLog.Record(AuthCategory, "session.signout", AuditOutcomes.Success, label, RequestAccessHelpers.DescribeSource(context, ports), target: null, detail: null);
+        }
+
+        RequestAccessHelpers.ClearSessionCookie(context);
         return TypedResults.Redirect("/");
     }
 
-    /// <summary>Dispatches an on-demand pull request review for an authenticated caller.</summary>
+    /// <summary>Dispatches a pull request review for the signed-in caller.</summary>
     /// <param name="target">Pull request target.</param>
     /// <param name="context">Current HTTP context.</param>
-    /// <param name="inviteGate">Invite gate.</param>
     /// <param name="dispatcher">Review dispatcher.</param>
-    /// <returns>HTTP 202 response or typed error status.</returns>
+    /// <returns>HTTP 202, or an error status.</returns>
     internal static Results<JsonHttpResult<ReviewTriggerResponse>, UnauthorizedHttpResult, ProblemHttpResult> TriggerReview(
         PullRequestTarget target,
         HttpContext context,
-        InviteGate inviteGate,
         PullRequestReviewDispatcher dispatcher)
     {
-        var caller = RequestAccessHelpers.ResolveCaller(context, inviteGate);
-        if (!caller.IsAuthenticated)
+        if (RequestAccessHelpers.ToRequester(context.User) is not { } requester)
         {
             return TypedResults.Unauthorized();
         }
 
         try
         {
-            var run = dispatcher.Dispatch(target, caller.Label);
+            var run = dispatcher.Dispatch(target, requester);
             var payload = new ReviewTriggerResponse(run.Id, run.Target, run.AgentKind, run.TriggeredBy);
             return TypedResults.Json(payload, WebJsonContext.Default.ReviewTriggerResponse, statusCode: StatusCodes.Status202Accepted);
+        }
+        catch (ReviewLimitException ex)
+        {
+            return TypedResults.Problem(detail: ex.Message, statusCode: StatusCodes.Status429TooManyRequests);
         }
         catch (UnauthorizedAccessException ex)
         {
@@ -115,7 +123,7 @@ public static class WebEndpoints
         }
     }
 
-    /// <summary>Returns administrative status to direct localhost callers only.</summary>
+    /// <summary>Returns status to the owner only.</summary>
     /// <param name="context">Current HTTP context.</param>
     /// <param name="inviteGate">Invite gate.</param>
     /// <param name="settingsStore">Settings store.</param>
@@ -127,8 +135,7 @@ public static class WebEndpoints
         ReviewerSettingsStore settingsStore,
         TunnelHost tunnelHost)
     {
-        var caller = RequestAccessHelpers.ResolveCaller(context, inviteGate);
-        if (!caller.IsLocalOwner)
+        if (RequestAccessHelpers.ToRequester(context.User) is not { IsOwner: true })
         {
             return TypedResults.StatusCode(StatusCodes.Status403Forbidden);
         }

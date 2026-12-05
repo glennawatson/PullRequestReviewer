@@ -3,22 +3,24 @@
 <div class="app-shell">
     <header class="topbar">
         <a class="brand" href="/">
-            <img src="/favicon.svg" alt="PullRequestReviewer" />
-            <span>PullRequestReviewer</span>
+            <img src="/favicon.svg" alt="" width="32" height="32" />
+            <span class="brand-text">
+                <span class="brand-name">PullRequestReviewer</span>
+                <span class="brand-tag">Quick AI reviews, posted to GitHub</span>
+            </span>
         </a>
 
-        <nav class="topbar-nav">
+        <nav class="topbar-nav" aria-label="Main">
             <TunnelStatusBadge Status="CurrentTunnelStatus" />
-            <a class="nav-pill" href="/">Review Studio</a>
 
-            @if (_isOwner)
+            @if (IsOwner)
             {
                 <OwnerNavControls />
             }
 
-            @if (!_isOwner)
+            @if (IsGuest)
             {
-                <GuestNavControls CallerLabel="@_callerLabel" />
+                <GuestNavControls CallerLabel="@CallerLabel" />
             }
         </nav>
     </header>
@@ -26,4 +28,8 @@
     <main class="workspace">
         @Body
     </main>
+
+    <footer class="footer">
+        <span>Reviews run read-only on this machine and are posted as comments. They never approve.</span>
+    </footer>
 </div>

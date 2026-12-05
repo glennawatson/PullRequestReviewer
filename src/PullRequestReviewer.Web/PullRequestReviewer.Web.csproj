@@ -2,8 +2,6 @@
 
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
-    <IsPackable>false</IsPackable>
-    <WarnOnPackingNonPackableProject>false</WarnOnPackingNonPackableProject>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     <ApplicationIcon>..\..\icons\PullRequestReviewerIcon.ico</ApplicationIcon>
     <Description>ReactiveUI Blazor Server web interface and Admin Mode for PullRequestReviewer.</Description>

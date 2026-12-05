@@ -7,7 +7,7 @@ using PullRequestReviewer.Execution;
 
 namespace PullRequestReviewer.Agents;
 
-/// <summary>Abstractions for a CLI coding agent that reviews a checked-out pull request and posts the result on GitHub.</summary>
+/// <summary>A coding CLI that reads a checked-out pull request in a read-only mode and prints a review.</summary>
 public interface ICodingAgent
 {
     /// <summary>Gets the agent family handled by this implementation.</summary>
@@ -21,15 +21,9 @@ public interface ICodingAgent
     /// <returns><see langword="true"/> when the executable is available; otherwise <see langword="false"/>.</returns>
     bool IsInstalled(AgentSettings settings);
 
-    /// <summary>Builds the <see cref="ProcessSpec"/> that launches the agent inside <paramref name="workingDirectory"/>.</summary>
-    /// <param name="workingDirectory">Directory containing the checked-out pull request code.</param>
-    /// <param name="prompt">Review instructions passed to the agent.</param>
-    /// <param name="settings">Active agent settings.</param>
-    /// <param name="environment">Non-interactive environment variables including <c>GH_TOKEN</c> when available.</param>
+    /// <summary>Builds the process that runs the agent read-only inside <see cref="AgentReviewRequest.WorkingDirectory"/>.</summary>
+    /// <param name="request">Checkout folder, prompt, output file and environment for the run.</param>
     /// <returns>Configured <see cref="ProcessSpec"/>.</returns>
-    ProcessSpec CreateReviewProcess(
-        string workingDirectory,
-        string prompt,
-        AgentSettings settings,
-        IReadOnlyDictionary<string, string?> environment);
+    /// <exception cref="ArgumentException">Thrown when <see cref="AgentSettings.ExtraArguments"/> tries to loosen the read-only lockdown.</exception>
+    ProcessSpec CreateReviewProcess(AgentReviewRequest request);
 }

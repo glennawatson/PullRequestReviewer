@@ -3,22 +3,22 @@
 @if (ViewModel is not null)
 {
     <div class="field">
-        <label>Dev Tunnel Access Mode</label>
-        <select @bind="ViewModel.DevTunnelAuthMode">
-            <option value="@DevTunnelAuthMode.AnonymousWithAppInvite">Anonymous tunnel + PullRequestReviewer Collaborator Cookie</option>
-            <option value="@DevTunnelAuthMode.OwnerOAuthOnly">Signed-in DevTunnel Owner Only</option>
-            <option value="@DevTunnelAuthMode.OrganizationOAuth">Microsoft Entra Organisation OAuth</option>
+        <label for="devtunnel-mode">Who may connect</label>
+        <select id="devtunnel-mode" @bind="ViewModel.DevTunnelAuthMode">
+            <option value="@DevTunnelAuthMode.OwnerOAuthOnly">Only my signed-in account</option>
+            <option value="@DevTunnelAuthMode.OrganizationOAuth">My Microsoft Entra organisation</option>
+            <option value="@DevTunnelAuthMode.AnonymousWithAppInvite">Anyone with the URL, then the invite</option>
         </select>
     </div>
-    <div class="row-inline">
-        <input id="devtunnel-gh" type="checkbox" @bind="ViewModel.DevTunnelUseGitHubLogin" />
-        <label for="devtunnel-gh">Login via GitHub (<span class="mono">devtunnel user login -g</span>)</label>
-    </div>
+    <label class="toggle">
+        <input type="checkbox" @bind="ViewModel.DevTunnelUseGitHubLogin" />
+        <span><strong>Sign in with GitHub</strong> <span class="mono muted">devtunnel user login -g</span></span>
+    </label>
     @if (ViewModel.DevTunnelAuthMode == DevTunnelAuthMode.OrganizationOAuth)
     {
         <div class="field">
-            <label>Organisation / Tenant ID</label>
-            <input type="text" placeholder="Entra organisation or tenant ID" @bind="ViewModel.DevTunnelOrganization" />
+            <label for="devtunnel-org">Organisation or tenant ID</label>
+            <input id="devtunnel-org" type="text" placeholder="Entra tenant ID" @bind="ViewModel.DevTunnelOrganization" />
         </div>
     }
 }

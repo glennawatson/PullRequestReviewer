@@ -3,15 +3,18 @@
 @if (ViewModel is not null)
 {
     <div class="field">
-        <label>Ngrok Auth Token</label>
-        <input type="password" placeholder="ngrok authtoken" @bind="ViewModel.NgrokAuthToken" />
+        <label for="ngrok-token">Auth token</label>
+        <input id="ngrok-token" type="password" placeholder="ngrok authtoken" autocomplete="off" @bind="ViewModel.NgrokAuthToken" />
+        <span class="hint">Passed to ngrok in the NGROK_AUTHTOKEN environment variable, never on the command line.</span>
     </div>
-    <div class="field">
-        <label>Optional Persistent Domain</label>
-        <input type="text" placeholder="your-name.ngrok-free.app" @bind="ViewModel.NgrokDomain" />
-    </div>
-    <div class="field">
-        <label>Optional Edge OAuth Provider</label>
-        <input type="text" placeholder="github, google, or microsoft" @bind="ViewModel.NgrokOAuthProvider" />
+    <div class="field-row">
+        <div class="field">
+            <label for="ngrok-domain">Domain</label>
+            <input id="ngrok-domain" type="text" placeholder="your-name.ngrok-free.app" @bind="ViewModel.NgrokDomain" />
+        </div>
+        <div class="field">
+            <label for="ngrok-oauth">Edge sign-in</label>
+            <input id="ngrok-oauth" type="text" placeholder="github, google or microsoft" @bind="ViewModel.NgrokOAuthProvider" />
+        </div>
     </div>
 }

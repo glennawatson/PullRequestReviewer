@@ -53,6 +53,18 @@ public interface IGitHubApi
         [AliasAs("per_page")] int perPage,
         [AliasAs("sort")] string sort);
 
+    /// <summary>Gets one repository.</summary>
+    /// <param name="owner">Repository owner.</param>
+    /// <param name="repo">Repository name.</param>
+    /// <param name="cancellationToken">Cancels the HTTP request.</param>
+    /// <returns>Repository details.</returns>
+    [Get("/repos/{owner}/{repo}")]
+    [Timeout(30_000)]
+    Task<GitHubRepository> GetRepositoryAsync(
+        string owner,
+        string repo,
+        CancellationToken cancellationToken);
+
     /// <summary>Lists pull requests for <paramref name="owner"/>/<paramref name="repo"/>.</summary>
     /// <param name="owner">Repository owner.</param>
     /// <param name="repo">Repository name.</param>

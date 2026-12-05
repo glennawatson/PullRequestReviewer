@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Globalization;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.Execution;
 
@@ -58,6 +59,20 @@ public sealed class TunnelHost : IAsyncDisposable
         ReviewerSettingsStore settingsStore,
         IProcessRunner processRunner,
         IEnumerable<ITunnelProvider>? providers)
+        : this(settingsStore, processRunner, providers, guestOrigin: null)
+    {
+    }
+
+    /// <summary>Initializes a new instance of the <see cref="TunnelHost"/> class.</summary>
+    /// <param name="settingsStore">Settings store.</param>
+    /// <param name="processRunner">Process runner.</param>
+    /// <param name="providers">Registered providers; when null, registers all built-in providers.</param>
+    /// <param name="guestOrigin">Loopback origin of the running collaborator listener; when null, it is built from the settings at construction.</param>
+    public TunnelHost(
+        ReviewerSettingsStore settingsStore,
+        IProcessRunner processRunner,
+        IEnumerable<ITunnelProvider>? providers,
+        Uri? guestOrigin)
     {
         ArgumentNullException.ThrowIfNull(settingsStore);
         ArgumentNullException.ThrowIfNull(processRunner);
@@ -65,6 +80,9 @@ public sealed class TunnelHost : IAsyncDisposable
         _settingsStore = settingsStore;
         _processRunner = processRunner;
         _providers = IndexProviders(providers ?? CreateBuiltInProviders(processRunner));
+
+        // Fixed at start-up: a port edited in the settings later must never move a tunnel onto the owner listener.
+        GuestOrigin = guestOrigin ?? BuildGuestOrigin(settingsStore.Current);
     }
 
     /// <summary>Gets the current tunnel status snapshot.</summary>
@@ -75,6 +93,9 @@ public sealed class TunnelHost : IAsyncDisposable
 
     /// <summary>Gets a replayed observable stream of tunnel and authorization CLI output lines.</summary>
     public IObservable<string> Logs => _logs;
+
+    /// <summary>Gets the loopback origin of the collaborator listener that every tunnel forwards to.</summary>
+    public Uri GuestOrigin { get; }
 
     /// <summary>Creates the built-in cross-platform <see cref="ITunnelProvider"/> implementations.</summary>
     /// <param name="runner">Process runner.</param>
@@ -91,6 +112,15 @@ public sealed class TunnelHost : IAsyncDisposable
             new TailscaleTunnelProvider(runner, publicFunnel: false),
             new TailscaleTunnelProvider(runner, publicFunnel: true),
         ];
+    }
+
+    /// <summary>Builds the loopback origin of the collaborator listener, the only place a tunnel may forward to.</summary>
+    /// <param name="settings">Current settings.</param>
+    /// <returns><c>http://127.0.0.1:&lt;guest port&gt;</c>.</returns>
+    public static Uri BuildGuestOrigin(ReviewerSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return new(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{settings.EffectiveGuestListenPort}"));
     }
 
     /// <summary>Inspects installation and capability metadata for all registered tunnel providers.</summary>
@@ -114,20 +144,20 @@ public sealed class TunnelHost : IAsyncDisposable
         return list;
     }
 
-    /// <summary>Starts the selected tunnel provider targeting <paramref name="localOrigin"/>, closing any previous session first.</summary>
-    /// <param name="localOrigin">Localhost HTTP URI of the web app.</param>
+    /// <summary>Starts the selected tunnel provider, always targeting the collaborator listener, closing any previous session first.</summary>
     /// <param name="kindOverride">Optional provider override; defaults to <see cref="TunnelSettings.Provider"/>.</param>
     /// <param name="cancellationToken">Cancels tunnel startup.</param>
     /// <returns>Updated <see cref="TunnelStatus"/>.</returns>
     /// <exception cref="InvalidOperationException">Thrown when the requested provider is unknown.</exception>
     public async Task<TunnelStatus> StartAsync(
-        Uri localOrigin,
         TunnelKind? kindOverride,
         CancellationToken cancellationToken)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
-        ArgumentNullException.ThrowIfNull(localOrigin);
 
+        // Tunnels never get the owner port: every request arriving through one lands on the collaborator listener,
+        // where Admin Mode does not exist and a session cookie is required.
+        var localOrigin = GuestOrigin;
         await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {

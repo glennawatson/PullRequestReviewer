@@ -18,6 +18,15 @@ public sealed class TunnelHostAndInviteGateTests
     /// <summary>Expected access count after two collaborator sign-ins.</summary>
     private const int ExpectedMultiUseCount = 2;
 
+    /// <summary>Days an invite lasts when no lifetime is given.</summary>
+    private const int DefaultInviteDays = 7;
+
+    /// <summary>Requested lifetime far over the cap.</summary>
+    private const int OverlongInviteDays = 365;
+
+    /// <summary>Length of an oversized token.</summary>
+    private const int OversizedTokenChars = 10_000;
+
     /// <summary>Verifies <see cref="CliProcessHelpers.TryExtractHttpsUri"/> skips vendor documentation URLs and returns the live tunnel endpoint.</summary>
     /// <param name="cancellationToken">Test cancellation token.</param>
     /// <returns>A task representing the asynchronous test.</returns>
@@ -50,11 +59,16 @@ public sealed class TunnelHostAndInviteGateTests
             using var store = new ReviewerSettingsStore(seed, tempConfig);
             await using var host = new TunnelHost(store, runner);
 
-            var status = await host.StartAsync(new("http://127.0.0.1:5180"), TunnelKind.Cloudflare, cancellationToken);
+            var status = await host.StartAsync(TunnelKind.Cloudflare, cancellationToken);
             Uri expectedPublicUri = new("https://demo-review.trycloudflare.com");
 
             await Assert.That(status.IsOpen).IsTrue();
             await Assert.That(status.PublicUri).IsEqualTo(expectedPublicUri);
+
+            // The tunnel must target the collaborator port, never the owner port.
+            var tunnelArgs = string.Join(' ', runner.Invocations[^1].Arguments);
+            await Assert.That(tunnelArgs).Contains($"127.0.0.1:{ReviewerSettings.DefaultGuestListenPort}");
+            await Assert.That(tunnelArgs).DoesNotContain($":{ReviewerSettings.DefaultListenPort}");
 
             var closed = await host.StopAsync(cancellationToken);
             await Assert.That(closed.IsOpen).IsFalse();
@@ -114,5 +128,47 @@ public sealed class TunnelHostAndInviteGateTests
                 File.Delete(persistPath);
             }
         }
+    }
+
+    /// <summary>Verifies every invite expires: no lifetime means seven days and long lifetimes are capped at thirty.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task MintInvite_Lifetime_DefaultsAndIsCapped()
+    {
+        using var gate = new InviteGate(TimeProvider.System);
+
+        var (defaulted, _) = gate.MintInvite("a", lifetime: null);
+        var (capped, _) = gate.MintInvite("b", TimeSpan.FromDays(OverlongInviteDays));
+
+        await Assert.That(defaulted.ExpiresAt!.Value - defaulted.CreatedAt).IsEqualTo(TimeSpan.FromDays(DefaultInviteDays));
+        await Assert.That(capped.ExpiresAt!.Value - capped.CreatedAt).IsEqualTo(InviteGate.MaximumInviteLifetime);
+    }
+
+    /// <summary>Verifies signing out ends that session on the server while other sessions from the invite keep working.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task EndSession_SignedOutSession_StopsValidating()
+    {
+        using var gate = new InviteGate(TimeProvider.System);
+        var (_, token) = gate.MintInvite("carol", lifetime: null);
+        _ = gate.TryRedeemInvite(token, out var first, out _);
+        _ = gate.TryRedeemInvite(token, out var second, out _);
+
+        await Assert.That(gate.EndSession(first)).IsTrue();
+        await Assert.That(gate.TryValidateSession(first, out _)).IsFalse();
+        await Assert.That(gate.TryValidateSession(second, out var guest)).IsTrue();
+        await Assert.That(gate.IsSessionActive(guest!.SessionHash)).IsTrue();
+    }
+
+    /// <summary>Verifies an oversized token is rejected before hashing.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task TryRedeemInvite_OversizedToken_ReturnsFalse()
+    {
+        using var gate = new InviteGate(TimeProvider.System);
+
+        string oversized = new('a', OversizedTokenChars);
+
+        await Assert.That(gate.TryRedeemInvite(oversized, out _, out _)).IsFalse();
     }
 }

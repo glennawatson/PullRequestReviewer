@@ -113,6 +113,8 @@ public sealed class RepositoryIndex : IDisposable
                 }
             }
 
+            await CollectListedRepositoriesAsync(settings, byFullName, cancellationToken).ConfigureAwait(false);
+
             var list = new List<GitHubRepository>(byFullName.Values);
             list.Sort(static (a, b) => string.Compare(a.FullName, b.FullName, StringComparison.OrdinalIgnoreCase));
             _repositories.OnNext(list);
@@ -138,9 +140,9 @@ public sealed class RepositoryIndex : IDisposable
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(repo);
 
-        if (!_settingsStore.Current.IsOwnerAllowed(owner))
+        if (!_settingsStore.Current.IsRepositoryAllowed(owner, repo))
         {
-            throw new UnauthorizedAccessException($"Owner '{owner}' is not in the configured AllowedOwners list.");
+            throw new UnauthorizedAccessException($"{owner}/{repo} is not in the allowed organisations or repositories.");
         }
 
         return await _api
@@ -216,7 +218,7 @@ public sealed class RepositoryIndex : IDisposable
             var count = 0;
             await foreach (var repo in _api.ListAuthenticatedRepositories("owner,organization_member", PageSize, PushedSort).WithCancellation(cancellationToken).ConfigureAwait(false))
             {
-                if (settings.IsOwnerAllowed(repo.Owner.Login))
+                if (settings.IsRepositoryAllowed(repo.Owner.Login, repo.Name))
                 {
                     sink[repo.FullName] = AttachLocalPath(repo, settings);
                 }
@@ -231,6 +233,35 @@ public sealed class RepositoryIndex : IDisposable
         catch (ApiException)
         {
             // Fall back to per-owner public/org endpoints if /user/repos is restricted by token scope.
+        }
+    }
+
+    /// <summary>Adds each repository listed on its own in <see cref="ReviewerSettings.AllowedRepositories"/>.</summary>
+    /// <param name="settings">Active settings.</param>
+    /// <param name="sink">Deduplicating repository dictionary.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the lookups.</returns>
+    private async Task CollectListedRepositoriesAsync(
+        ReviewerSettings settings,
+        Dictionary<string, GitHubRepository> sink,
+        CancellationToken cancellationToken)
+    {
+        foreach (var slug in settings.RepositoryAllowList)
+        {
+            if (!RepositoryMatcher.TryParseRepositorySlug(slug, out var owner, out var repo) || sink.ContainsKey($"{owner}/{repo}"))
+            {
+                continue;
+            }
+
+            try
+            {
+                var found = await _api.GetRepositoryAsync(owner, repo, cancellationToken).ConfigureAwait(false);
+                sink[found.FullName] = AttachLocalPath(found, settings);
+            }
+            catch (ApiException)
+            {
+                // A listed repository that no longer exists or is not visible to the token is skipped.
+            }
         }
     }
 
@@ -267,7 +298,7 @@ public sealed class RepositoryIndex : IDisposable
         var updated = new List<GitHubRepository>(current.Count);
         foreach (var repo in current)
         {
-            if (!settings.IsOwnerAllowed(repo.Owner.Login))
+            if (!settings.IsRepositoryAllowed(repo.Owner.Login, repo.Name))
             {
                 continue;
             }

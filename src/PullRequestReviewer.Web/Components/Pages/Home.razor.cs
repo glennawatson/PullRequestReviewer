@@ -5,35 +5,32 @@
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using PullRequestReviewer.Agents;
 using PullRequestReviewer.Web.Security;
 
 namespace PullRequestReviewer.Web.Components.Pages;
 
 /// <summary>Root page hosting the interactive <see cref="Shared.ReviewStudioView"/>.</summary>
-[DebuggerDisplay("Home: Caller={_callerLabel}")]
+[DebuggerDisplay("Home: {Requester}")]
 public partial class Home : ComponentBase
 {
-    /// <summary>Whether the current caller is the localhost owner.</summary>
-    private bool _isOwner = true;
-
-    /// <summary>Authenticated caller label.</summary>
-    private string _callerLabel = "owner";
-
-    /// <summary>Gets or sets the cascading authentication state.</summary>
+    /// <summary>Gets or sets the cascading authentication state. It changes when a revoked session is re-checked.</summary>
     [CascadingParameter]
     public Task<AuthenticationState>? AuthStateTask { get; set; }
+
+    /// <summary>Gets the signed-in user, or <see langword="null"/> once the session has ended.</summary>
+    protected ReviewRequester? Requester { get; private set; }
 
     /// <inheritdoc />
     protected override async Task OnParametersSetAsync()
     {
         if (AuthStateTask is null)
         {
+            Requester = null;
             return;
         }
 
         var state = await AuthStateTask.ConfigureAwait(true);
-        var role = state.User.FindFirst(RequestAccessHelpers.RoleClaimType)?.Value;
-        _isOwner = string.Equals(role, RequestAccessHelpers.OwnerRoleValue, StringComparison.Ordinal);
-        _callerLabel = state.User.Identity?.Name ?? "owner";
+        Requester = RequestAccessHelpers.ToRequester(state.User);
     }
 }

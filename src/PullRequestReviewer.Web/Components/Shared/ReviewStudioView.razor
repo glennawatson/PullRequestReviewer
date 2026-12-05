@@ -4,7 +4,7 @@
 {
     @if (!string.IsNullOrWhiteSpace(ViewModel.StatusMessage))
     {
-        <div class="banner @(ViewModel.IsError ? "banner-error" : string.Empty)" style="margin-bottom: 16px;">
+        <div class="banner @(ViewModel.IsError ? "banner-error" : string.Empty)" role="status">
             @ViewModel.StatusMessage
         </div>
     }
@@ -12,25 +12,33 @@
     <div class="studio-grid">
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">1. Pick Repository or PR</h2>
-                <button type="button" class="btn" disabled="@ViewModel.IsBusy" @onclick="OnSyncClickedAsync">
-                    @(ViewModel.IsBusy ? "Syncing..." : "Sync GitHub")
-                </button>
+                <div>
+                    <span class="step">1</span>
+                    <h2 class="card-title">Find a repository</h2>
+                </div>
+                @if (IsLocalOwner)
+                {
+                    <button type="button" class="btn btn-ghost" disabled="@ViewModel.IsBusy" @onclick="OnSyncClickedAsync">
+                        @(ViewModel.IsBusy ? "Syncing..." : "Sync from GitHub")
+                    </button>
+                }
             </div>
 
             <div class="field">
-                <label for="pr-search">Typeahead / owner/repo#42 / GitHub PR URL</label>
+                <label for="pr-search">Search, or paste owner/repo#42 or a pull request URL</label>
                 <input id="pr-search"
-                       type="text"
-                       placeholder="e.g. hpl, HyperPDF, or owner/repo#42"
+                       type="search"
+                       placeholder="e.g. reactiveui or owner/repo#42"
+                       autocomplete="off"
+                       maxlength="200"
                        @bind="ViewModel.SearchQuery"
                        @bind:event="oninput" />
             </div>
 
             @if (ViewModel.DirectTarget is { } direct)
             {
-                <div class="banner">
-                    Direct target ready: <strong class="mono">@direct.RepoSlug#@direct.PullNumber</strong>
+                <div class="banner banner-info">
+                    Ready to review <strong class="mono">@direct.RepoSlug#@direct.PullNumber</strong>
                 </div>
             }
 
@@ -43,48 +51,65 @@
                                    Selected="@(string.Equals(ViewModel.SelectedRepository?.FullName, repo.FullName, StringComparison.OrdinalIgnoreCase))"
                                    OnSelect="OnRepositorySelectedAsync" />
                 }
+
+                @if (ViewModel.MatchingRepositories.Count == 0)
+                {
+                    <p class="muted empty-hint">
+                        @(IsLocalOwner ? "No repositories yet. Add owners in Admin, then sync." : "No repositories listed. You can still paste owner/repo#number above.")
+                    </p>
+                }
             </div>
         </section>
 
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">2. Select Pull Request</h2>
-                <span class="badge">Agent: @ViewModel.ActiveAgentKind</span>
+                <div>
+                    <span class="step">2</span>
+                    <h2 class="card-title">Choose a pull request</h2>
+                </div>
+                <span class="badge">@PullRequestReviewer.Web.Models.AgentLabels.For(ViewModel.ActiveAgentKind)</span>
             </div>
 
             @if (ViewModel.SelectedRepository is not null)
             {
                 <SelectedRepositoryPullsSubView ViewModel="ViewModel" />
             }
-
-            @if (ViewModel.SelectedRepository is null)
+            else
             {
                 <NoRepositorySelectedSubView />
             }
 
             <button type="button"
-                    class="btn btn-primary"
+                    class="btn btn-primary btn-block"
                     disabled="@(!ViewModel.CanStartReview)"
                     @onclick="OnStartReviewClickedAsync">
-                Review Pull Request Now
+                Start review
             </button>
 
-            <hr style="border: none; border-top: 1px solid var(--border); width: 100%; margin: 4px 0;" />
+            <div class="divider"></div>
 
-            <h3 class="card-title">Recent Runs</h3>
+            <h3 class="section-title">@(IsLocalOwner ? "Recent runs" : "Your runs")</h3>
             <RecentRunsSubView ViewModel="ViewModel" />
         </section>
 
-        <section class="card">
+        <section class="card card-terminal">
             <div class="card-header">
-                <h2 class="card-title">3. Live Agent Output</h2>
+                <div>
+                    <span class="step">3</span>
+                    <h2 class="card-title">Live output</h2>
+                </div>
                 @if (ViewModel.SelectedRun is { } activeRun)
                 {
                     <span class="badge">@activeRun.Target.RepoSlug#@activeRun.Target.PullNumber · @activeRun.Status</span>
                 }
             </div>
 
-            <div class="terminal">@TerminalText</div>
+            @if (ViewModel.SelectedRun?.ReviewUrl is { } reviewUrl)
+            {
+                <a class="banner banner-success" href="@reviewUrl" target="_blank" rel="noopener noreferrer">Review posted. Open it on GitHub →</a>
+            }
+
+            <pre class="terminal" aria-live="polite">@TerminalText</pre>
         </section>
     </div>
 }

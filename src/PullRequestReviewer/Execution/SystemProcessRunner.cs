@@ -14,6 +14,15 @@ public sealed class SystemProcessRunner : IProcessRunner
     /// <summary>Exit code returned when a child process is terminated by a signal.</summary>
     private const int SignalExitCode = 1;
 
+    /// <summary>Longest line passed on; longer lines are cut so one huge line cannot exhaust memory.</summary>
+    private const int MaxLineChars = 8 * 1024;
+
+    /// <summary>Most characters kept per captured stream; output past this is still streamed but not stored.</summary>
+    private const int MaxCapturedChars = 2 * 1024 * 1024;
+
+    /// <summary>Characters read from a stream per call.</summary>
+    private const int ReadChunkChars = 4096;
+
     /// <inheritdoc />
     public async Task<ProcessResult> RunAsync(
         ProcessSpec spec,
@@ -71,6 +80,7 @@ public sealed class SystemProcessRunner : IProcessRunner
         {
             UseShellExecute = false,
             CreateNoWindow = true,
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             StandardOutputEncoding = Encoding.UTF8,
@@ -87,6 +97,11 @@ public sealed class SystemProcessRunner : IProcessRunner
             info.ArgumentList.Add(arg);
         }
 
+        if (!spec.InheritEnvironment)
+        {
+            info.Environment.Clear();
+        }
+
         if (spec.Environment is not null)
         {
             foreach (var pair in spec.Environment)
@@ -95,11 +110,16 @@ public sealed class SystemProcessRunner : IProcessRunner
             }
         }
 
-        return Process.Start(info)
+        var process = Process.Start(info)
             ?? throw new InvalidOperationException($"Failed to start process '{spec.FileName}'.");
+
+        // Children never read input from the server's own terminal; an empty, closed stdin makes CLIs that
+        // wait for piped input continue straight away.
+        process.StandardInput.Close();
+        return process;
     }
 
-    /// <summary>Reads lines from <paramref name="reader"/> into <paramref name="buffer"/> and <paramref name="observer"/>.</summary>
+    /// <summary>Reads lines from <paramref name="reader"/> into <paramref name="buffer"/> and <paramref name="observer"/>, cutting long lines and capping the stored text.</summary>
     /// <param name="reader">Redirected stream reader.</param>
     /// <param name="buffer">Optional string accumulator.</param>
     /// <param name="observer">Optional live line observer.</param>
@@ -111,17 +131,86 @@ public sealed class SystemProcessRunner : IProcessRunner
         IObserver<string>? observer,
         CancellationToken cancellationToken)
     {
+        var chunk = new char[ReadChunkChars];
+        var line = new StringBuilder();
+        var lineTruncated = false;
+
         while (!cancellationToken.IsCancellationRequested)
         {
-            var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
-            if (line is null)
+            var read = await reader.ReadAsync(chunk.AsMemory(), cancellationToken).ConfigureAwait(false);
+            if (read == 0)
             {
                 break;
             }
 
-            _ = buffer?.AppendLine(line);
-            observer?.OnNext(line);
+            ProcessChunk(chunk.AsSpan(0, read), line, ref lineTruncated, buffer, observer);
         }
+
+        if (line.Length > 0)
+        {
+            EmitLine(line, lineTruncated, buffer, observer);
+        }
+    }
+
+    /// <summary>Splits <paramref name="data"/> into lines, emitting each completed line.</summary>
+    /// <param name="data">Characters just read.</param>
+    /// <param name="line">Line being built.</param>
+    /// <param name="lineTruncated">Whether the current line has been cut.</param>
+    /// <param name="buffer">Optional string accumulator.</param>
+    /// <param name="observer">Optional live line observer.</param>
+    private static void ProcessChunk(
+        ReadOnlySpan<char> data,
+        StringBuilder line,
+        ref bool lineTruncated,
+        StringBuilder? buffer,
+        IObserver<string>? observer)
+    {
+        foreach (var ch in data)
+        {
+            switch (ch)
+            {
+                case '\n':
+                {
+                    EmitLine(line, lineTruncated, buffer, observer);
+                    _ = line.Clear();
+                    lineTruncated = false;
+                    break;
+                }
+
+                case '\r':
+                {
+                    break;
+                }
+
+                default:
+                {
+                    if (line.Length < MaxLineChars)
+                    {
+                        _ = line.Append(ch);
+                        break;
+                    }
+
+                    lineTruncated = true;
+                    break;
+                }
+            }
+        }
+    }
+
+    /// <summary>Passes one completed line to <paramref name="observer"/> and stores it in <paramref name="buffer"/> while under the capture cap.</summary>
+    /// <param name="line">Line text without its newline.</param>
+    /// <param name="truncated">Whether characters past <see cref="MaxLineChars"/> were dropped.</param>
+    /// <param name="buffer">Optional string accumulator.</param>
+    /// <param name="observer">Optional live line observer.</param>
+    private static void EmitLine(StringBuilder line, bool truncated, StringBuilder? buffer, IObserver<string>? observer)
+    {
+        var text = truncated ? $"{line} [line truncated]" : line.ToString();
+        if (buffer is not null && buffer.Length + text.Length < MaxCapturedChars)
+        {
+            _ = buffer.AppendLine(text);
+        }
+
+        observer?.OnNext(text);
     }
 
     /// <summary>Reads the process exit code safely across .NET 10 and .NET 11.</summary>
