@@ -2,7 +2,6 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
-using System.Diagnostics;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Threading.RateLimiting;
@@ -22,38 +21,10 @@ using PullRequestReviewer.Web.Security;
 using PullRequestReviewer.Web.ViewModels;
 using Splat.Microsoft.Extensions.DependencyInjection;
 
-var builder = WebApplication.CreateBuilder(args);
+namespace PullRequestReviewer.Web;
 
-using var settingsStore = new ReviewerSettingsStore();
-
-using var inviteGate = new InviteGate(TimeProvider.System, ReviewerSettingsStore.GetDefaultInvitesPath());
-
-using var auditLog = new SecurityAuditLog(TimeProvider.System);
-
-Program.ConfigureHost(builder, settingsStore, inviteGate, auditLog);
-
-var app = builder.Build();
-
-Program.ConfigurePipeline(app);
-
-using var auditForwarding = AuditLogForwarder.Attach(auditLog, app.Services.GetRequiredService<ILoggerFactory>());
-
-var ports = app.Services.GetRequiredService<ListenerPorts>();
-
-_ = auditLog.Record(
-    "server",
-    "start",
-    AuditOutcomes.Info,
-    "owner",
-    source: null,
-    target: null,
-    string.Create(CultureInfo.InvariantCulture, $"Owner page http://127.0.0.1:{ports.OwnerPort}, collaborator port {ports.GuestPort}"));
-
-await app.RunAsync();
-
-/// <summary>Explicit entry-point class declaration for integration tests and service wiring.</summary>
-[DebuggerDisplay("PullRequestReviewer.Web.Program")]
-public sealed partial class Program
+/// <summary>Entry point and service wiring for the web app.</summary>
+public static class Program
 {
     /// <summary>Minutes before pooled GitHub HTTP connections recycle.</summary>
     private const int PooledConnectionMinutes = 5;
@@ -84,6 +55,41 @@ public sealed partial class Program
 
     /// <summary>Seconds a server-to-browser JavaScript call may take.</summary>
     private const int JSInteropTimeoutSeconds = 30;
+
+    /// <summary>Runs the web app with the settings and invites saved in the user's config folder until the host stops.</summary>
+    /// <param name="args">Command-line arguments passed to the ASP.NET Core host.</param>
+    /// <returns>A task that completes when the app stops.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static Task Main(string[] args) => RunAsync(args, CancellationToken.None);
+
+    /// <summary>Runs the web app with the settings and invites saved in the user's config folder until the host stops or <paramref name="cancellationToken"/> is cancelled.</summary>
+    /// <param name="args">Command-line arguments passed to the ASP.NET Core host.</param>
+    /// <param name="cancellationToken">Stops the app when cancelled.</param>
+    /// <returns>A task that completes when the app stops.</returns>
+    internal static async Task RunAsync(string[] args, CancellationToken cancellationToken)
+    {
+        var builder = WebApplication.CreateBuilder(args);
+        using var settingsStore = new ReviewerSettingsStore();
+        using var inviteGate = new InviteGate(TimeProvider.System, ReviewerSettingsStore.GetDefaultInvitesPath());
+        using var auditLog = new SecurityAuditLog(TimeProvider.System);
+        ConfigureHost(builder, settingsStore, inviteGate, auditLog);
+
+        var app = builder.Build();
+        ConfigurePipeline(app);
+        using var auditForwarding = AuditLogForwarder.Attach(auditLog, app.Services.GetRequiredService<ILoggerFactory>());
+
+        var ports = app.Services.GetRequiredService<ListenerPorts>();
+        _ = auditLog.Record(
+            "server",
+            "start",
+            AuditOutcomes.Info,
+            "owner",
+            source: null,
+            target: null,
+            string.Create(CultureInfo.InvariantCulture, $"Owner page http://127.0.0.1:{ports.OwnerPort}, collaborator port {ports.GuestPort}"));
+
+        await ((IHost)app).RunAsync(cancellationToken).ConfigureAwait(false);
+    }
 
     /// <summary>Configures Kestrel, DI services, and ReactiveUI Blazor integration.</summary>
     /// <param name="builder">Web application builder.</param>
@@ -272,6 +278,7 @@ public sealed partial class Program
             providers: null,
             new Uri(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{sp.GetRequiredService<ListenerPorts>().GuestPort}"))));
 
+        _ = services.AddSingleton<HttpMessageHandler>(static _ => new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(PooledConnectionMinutes) });
         _ = services.AddSingleton(CreateGitHubApi);
         _ = services.AddSingleton<RepositoryIndex>();
 
@@ -298,9 +305,8 @@ public sealed partial class Program
         var store = serviceProvider.GetRequiredService<ReviewerSettingsStore>();
         var runner = serviceProvider.GetRequiredService<IProcessRunner>();
         var clock = serviceProvider.GetRequiredService<TimeProvider>();
-        var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(PooledConnectionMinutes) };
         var (api, _) = GitHubClientHelpers.CreateClient(
-            handler,
+            serviceProvider.GetRequiredService<HttpMessageHandler>(),
             ct => GitHubClientHelpers.ResolveTokenAsync(store.Current, runner, ct),
             clock);
         return api;

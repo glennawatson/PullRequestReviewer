@@ -33,137 +33,72 @@ public partial class AdminPanelView : ReactiveInjectableComponentBase<AdminViewM
             _ => "badge",
         };
 
+    /// <summary>Describes whether the agent, or the container CLI that runs it, is installed.</summary>
+    /// <returns>Badge text.</returns>
+    protected string InstalledBadgeText()
+    {
+        // The view model is injected before the first render, so it is never null here or in the handlers below.
+        if (!ViewModel!.IsSelectedAgentInstalled)
+        {
+            return "Not found";
+        }
+
+        return ViewModel.Agent.ContainerEnabled ? "Container CLI found" : "Installed";
+    }
+
     /// <summary>Executes <see cref="AdminViewModel.AddOwnerCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnAddOwnerClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.AddOwnerCommand.Execute();
-        }
-    }
+    private async Task OnAddOwnerClickedAsync() => _ = await ViewModel!.AddOwnerCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.RemoveOwnerCommand"/>.</summary>
     /// <param name="owner">Owner login to remove.</param>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnRemoveOwnerClickedAsync(string owner)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.RemoveOwnerCommand.Execute(owner);
-        }
-    }
+    private async Task OnRemoveOwnerClickedAsync(string owner) => _ = await ViewModel!.RemoveOwnerCommand.Execute(owner);
 
     /// <summary>Executes <see cref="AdminViewModel.AddRepositoryCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnAddRepositoryClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.AddRepositoryCommand.Execute();
-        }
-    }
+    private async Task OnAddRepositoryClickedAsync() => _ = await ViewModel!.AddRepositoryCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.RemoveRepositoryCommand"/>.</summary>
     /// <param name="slug">Repository to remove.</param>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnRemoveRepositoryClickedAsync(string slug)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.RemoveRepositoryCommand.Execute(slug);
-        }
-    }
+    private async Task OnRemoveRepositoryClickedAsync(string slug) => _ = await ViewModel!.RemoveRepositoryCommand.Execute(slug);
 
     /// <summary>Executes <see cref="AdminViewModel.AddLocationCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnAddLocationClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.AddLocationCommand.Execute();
-        }
-    }
+    private async Task OnAddLocationClickedAsync() => _ = await ViewModel!.AddLocationCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.RemoveLocationCommand"/>.</summary>
     /// <param name="location">Location mapping to remove.</param>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnRemoveLocationClickedAsync(LocalRepoLocation location)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.RemoveLocationCommand.Execute(location);
-        }
-    }
+    private async Task OnRemoveLocationClickedAsync(LocalRepoLocation location) => _ = await ViewModel!.RemoveLocationCommand.Execute(location);
 
     /// <summary>Executes <see cref="AdminViewModel.SaveSettingsCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnSaveClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.SaveSettingsCommand.Execute();
-        }
-    }
+    private async Task OnSaveClickedAsync() => _ = await ViewModel!.SaveSettingsCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.AuthorizeProviderCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnAuthorizeProviderClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.AuthorizeProviderCommand.Execute();
-        }
-    }
+    private async Task OnAuthorizeProviderClickedAsync() => _ = await ViewModel!.AuthorizeProviderCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.StartSharingCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnStartSharingClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.StartSharingCommand.Execute();
-        }
-    }
+    private async Task OnStartSharingClickedAsync() => _ = await ViewModel!.StartSharingCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.StopSharingCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnStopSharingClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.StopSharingCommand.Execute();
-        }
-    }
+    private async Task OnStopSharingClickedAsync() => _ = await ViewModel!.StopSharingCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.MintInviteCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnMintInviteClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.MintInviteCommand.Execute();
-        }
-    }
+    private async Task OnMintInviteClickedAsync() => _ = await ViewModel!.MintInviteCommand.Execute();
 
     /// <summary>Executes <see cref="AdminViewModel.RevokeInviteCommand"/>.</summary>
     /// <param name="inviteId">Invite ID to revoke.</param>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnRevokeInviteClickedAsync(string inviteId)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.RevokeInviteCommand.Execute(inviteId);
-        }
-    }
+    private async Task OnRevokeInviteClickedAsync(string inviteId) => _ = await ViewModel!.RevokeInviteCommand.Execute(inviteId);
 
     /// <summary>Executes <see cref="AdminViewModel.RevokeAllInvitesCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnRevokeAllInvitesClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.RevokeAllInvitesCommand.Execute();
-        }
-    }
+    private async Task OnRevokeAllInvitesClickedAsync() => _ = await ViewModel!.RevokeAllInvitesCommand.Execute();
 }

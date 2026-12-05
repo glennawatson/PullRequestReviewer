@@ -57,9 +57,23 @@ public static class GitHubClientHelpers
     /// <param name="processRunner">Process runner used to query <c>gh auth token</c>.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Resolved GitHub token, or an empty string when unavailable.</returns>
-    public static async ValueTask<string> ResolveTokenAsync(
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static ValueTask<string> ResolveTokenAsync(
         ReviewerSettings settings,
         IProcessRunner processRunner,
+        CancellationToken cancellationToken) =>
+        ResolveTokenAsync(settings, processRunner, Environment.GetEnvironmentVariable, cancellationToken);
+
+    /// <summary>Resolves a GitHub token from <see cref="ReviewerSettings.GitHubToken"/>, <c>GH_TOKEN</c>, <c>GITHUB_TOKEN</c> or <c>gh auth token</c>.</summary>
+    /// <param name="settings">Current reviewer settings.</param>
+    /// <param name="processRunner">Process runner used to query <c>gh auth token</c>.</param>
+    /// <param name="readVariable">Reads an environment variable.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Resolved GitHub token, or an empty string when unavailable.</returns>
+    internal static async ValueTask<string> ResolveTokenAsync(
+        ReviewerSettings settings,
+        IProcessRunner processRunner,
+        Func<string, string?> readVariable,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(settings);
@@ -70,7 +84,7 @@ public static class GitHubClientHelpers
             return settings.GitHubToken.Trim();
         }
 
-        var envToken = Environment.GetEnvironmentVariable("GH_TOKEN") ?? Environment.GetEnvironmentVariable("GITHUB_TOKEN");
+        var envToken = readVariable("GH_TOKEN") ?? readVariable("GITHUB_TOKEN");
         if (!string.IsNullOrWhiteSpace(envToken))
         {
             return envToken.Trim();

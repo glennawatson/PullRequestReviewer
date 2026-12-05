@@ -163,6 +163,15 @@ public sealed class RepositoryIndex : IDisposable
         _syncGate.Dispose();
     }
 
+    /// <summary>Parses a listed <c>owner/repo</c> slug that has not been collected yet.</summary>
+    /// <param name="slug">Listed repository.</param>
+    /// <param name="sink">Repositories collected so far.</param>
+    /// <returns>The owner and repository, or <see langword="null"/> when the slug is invalid or already collected.</returns>
+    private static (string Owner, string Repo)? ParseNewSlug(string slug, Dictionary<string, GitHubRepository> sink) =>
+        RepositoryMatcher.TryParseRepositorySlug(slug, out var owner, out var repo) && !sink.ContainsKey($"{owner}/{repo}")
+            ? (owner, repo)
+            : null;
+
     /// <summary>Enumerates a paged Refit repository stream, returning <see langword="false"/> on 404 so personal accounts fall back cleanly.</summary>
     /// <param name="stream">Paged repository sequence.</param>
     /// <param name="settings">Active settings.</param>
@@ -175,17 +184,14 @@ public sealed class RepositoryIndex : IDisposable
         Dictionary<string, GitHubRepository> sink,
         CancellationToken cancellationToken)
     {
+        // An explicit enumerator avoids the unreachable null check the compiler adds to await foreach.
+        var enumerator = stream.GetAsyncEnumerator(cancellationToken);
         try
         {
-            var count = 0;
-            await foreach (var repo in stream.WithCancellation(cancellationToken).ConfigureAwait(false))
+            for (var count = 0; count < MaxPerOwner && await enumerator.MoveNextAsync().ConfigureAwait(false); count++)
             {
+                var repo = enumerator.Current;
                 sink[repo.FullName] = AttachLocalPath(repo, settings);
-                count++;
-                if (count >= MaxPerOwner)
-                {
-                    break;
-                }
             }
 
             return true;
@@ -193,6 +199,10 @@ public sealed class RepositoryIndex : IDisposable
         catch (ApiException ex) when (ex.StatusCode == System.Net.HttpStatusCode.NotFound)
         {
             return false;
+        }
+        finally
+        {
+            await enumerator.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -213,26 +223,25 @@ public sealed class RepositoryIndex : IDisposable
         Dictionary<string, GitHubRepository> sink,
         CancellationToken cancellationToken)
     {
+        var enumerator = _api.ListAuthenticatedRepositories("owner,organization_member", PageSize, PushedSort).GetAsyncEnumerator(cancellationToken);
         try
         {
-            var count = 0;
-            await foreach (var repo in _api.ListAuthenticatedRepositories("owner,organization_member", PageSize, PushedSort).WithCancellation(cancellationToken).ConfigureAwait(false))
+            for (var count = 0; count < MaxPerOwner && await enumerator.MoveNextAsync().ConfigureAwait(false); count++)
             {
+                var repo = enumerator.Current;
                 if (settings.IsRepositoryAllowed(repo.Owner.Login, repo.Name))
                 {
                     sink[repo.FullName] = AttachLocalPath(repo, settings);
-                }
-
-                count++;
-                if (count >= MaxPerOwner)
-                {
-                    break;
                 }
             }
         }
         catch (ApiException)
         {
             // Fall back to per-owner public/org endpoints if /user/repos is restricted by token scope.
+        }
+        finally
+        {
+            await enumerator.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -248,7 +257,7 @@ public sealed class RepositoryIndex : IDisposable
     {
         foreach (var slug in settings.RepositoryAllowList)
         {
-            if (!RepositoryMatcher.TryParseRepositorySlug(slug, out var owner, out var repo) || sink.ContainsKey($"{owner}/{repo}"))
+            if (ParseNewSlug(slug, sink) is not var (owner, repo))
             {
                 continue;
             }

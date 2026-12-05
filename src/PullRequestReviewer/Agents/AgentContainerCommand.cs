@@ -27,9 +27,6 @@ public static class AgentContainerCommand
     /// <summary>Label put on every agent container so they are easy to find and clean up.</summary>
     private const string ContainerLabel = "io.github.glennawatson.pull-request-reviewer=agent";
 
-    /// <summary>In-memory <c>/tmp</c>: the only writable place apart from the sign-in volume.</summary>
-    private const string TmpMount = "/tmp:rw,nosuid,nodev,size=1g";
-
     /// <summary>In-memory home used when no sign-in volume is set; sticky and world-writable like <c>/tmp</c> so the image's user can write to it.</summary>
     private const string HomeTmpMount = "/agent-home:rw,nosuid,nodev,size=256m,mode=1777";
 
@@ -47,6 +44,18 @@ public static class AgentContainerCommand
 
     /// <summary>Lowest process limit accepted.</summary>
     private const int MinProcesses = 64;
+
+    /// <summary>Smallest CPU limit accepted.</summary>
+    private const double MinCpus = 0.25;
+
+    /// <summary>Largest CPU limit accepted.</summary>
+    private const double MaxCpus = 256;
+
+    /// <summary>Smallest in-memory <c>/tmp</c> accepted, in megabytes.</summary>
+    private const int MinTmpMegabytes = 64;
+
+    /// <summary>Largest in-memory <c>/tmp</c> accepted, in megabytes.</summary>
+    private const int MaxTmpMegabytes = 65_536;
 
     /// <summary>Length of a Windows drive prefix such as <c>C:</c>.</summary>
     private const int DrivePrefixLength = 2;
@@ -111,7 +120,7 @@ public static class AgentContainerCommand
             "--security-opt", "no-new-privileges",
             "--pids-limit", settings.MaxProcesses.ToString(CultureInfo.InvariantCulture),
             "--memory", string.Create(CultureInfo.InvariantCulture, $"{settings.MemoryMegabytes}m"),
-            "--tmpfs", TmpMount,
+            "--tmpfs", string.Create(CultureInfo.InvariantCulture, $"/tmp:rw,nosuid,nodev,size={settings.TmpMegabytes}m"),
 
             // "z" relabels the checkout for SELinux hosts such as Fedora and RHEL; other hosts ignore it.
             VolumeOption, $"{hostCheckoutDirectory}:{WorkspacePathValue}:ro,z",
@@ -163,6 +172,38 @@ public static class AgentContainerCommand
         {
             throw new ArgumentException($"The process limit must be at least {MinProcesses}.", nameof(settings));
         }
+
+        ValidateLimits(settings);
+    }
+
+    /// <summary>Removes a Windows drive letter such as <c>C:</c>, the only colon a mount path may hold; Docker Desktop reads <c>C:\folder:/target</c> itself.</summary>
+    /// <param name="path">Absolute host path.</param>
+    /// <param name="isWindows">Whether the host is Windows; other hosts have no drive letters.</param>
+    /// <returns>The path without its drive letter.</returns>
+    internal static string StripDrivePrefix(string path, bool isWindows) =>
+        isWindows && path.Length > DrivePrefixLength && path[1] == ':' ? path[DrivePrefixLength..] : path;
+
+    /// <summary>Checks the runtime, CPU, <c>/tmp</c> and pull settings.</summary>
+    /// <param name="settings">Container settings.</param>
+    /// <exception cref="ArgumentException">Thrown when a value is out of range or not a valid name.</exception>
+    private static void ValidateLimits(AgentContainerSettings settings)
+    {
+        RequireOptionalName(settings.Runtime, nameof(settings.Runtime));
+
+        if (settings.Cpus is { } cpus && (double.IsNaN(cpus) || cpus < MinCpus || cpus > MaxCpus))
+        {
+            throw new ArgumentException($"The CPU limit must be between {MinCpus} and {MaxCpus}.", nameof(settings));
+        }
+
+        if (settings.TmpMegabytes is < MinTmpMegabytes or > MaxTmpMegabytes)
+        {
+            throw new ArgumentException($"The /tmp size must be between {MinTmpMegabytes} and {MaxTmpMegabytes} MB.", nameof(settings));
+        }
+
+        if (!Enum.IsDefined(settings.PullPolicy))
+        {
+            throw new ArgumentException("Choose when the image is downloaded.", nameof(settings));
+        }
     }
 
     /// <summary>Adds the network, sign-in volume and proxy options that are set.</summary>
@@ -170,6 +211,7 @@ public static class AgentContainerCommand
     /// <param name="settings">Container settings.</param>
     private static void AddOptionalSettings(List<string> args, AgentContainerSettings settings)
     {
+        AddIsolationAndPullSettings(args, settings);
         if (!string.IsNullOrWhiteSpace(settings.Network))
         {
             args.Add("--network");
@@ -210,6 +252,43 @@ public static class AgentContainerCommand
         args.Add(EnvOption);
         args.Add("NODE_USE_ENV_PROXY=1");
     }
+
+    /// <summary>Adds the runtime, CPU limit and pull policy when the owner set them; defaults add nothing.</summary>
+    /// <param name="args">Container arguments.</param>
+    /// <param name="settings">Container settings.</param>
+    private static void AddIsolationAndPullSettings(List<string> args, AgentContainerSettings settings)
+    {
+        if (!string.IsNullOrWhiteSpace(settings.Runtime))
+        {
+            args.Add("--runtime");
+            args.Add(settings.Runtime.Trim());
+        }
+
+        if (settings.Cpus is { } cpus)
+        {
+            args.Add("--cpus");
+            args.Add(cpus.ToString("0.##", CultureInfo.InvariantCulture));
+        }
+
+        if (PullPolicyName(settings.PullPolicy) is not { } pull)
+        {
+            return;
+        }
+
+        args.Add("--pull");
+        args.Add(pull);
+    }
+
+    /// <summary>Gets the <c>--pull</c> value for <paramref name="policy"/>.</summary>
+    /// <param name="policy">Pull policy.</param>
+    /// <returns>The value, or <see langword="null"/> for the engine's default.</returns>
+    private static string? PullPolicyName(ContainerPullPolicy policy) => policy switch
+    {
+        ContainerPullPolicy.Missing => "missing",
+        ContainerPullPolicy.Always => "always",
+        ContainerPullPolicy.Never => "never",
+        _ => null,
+    };
 
     /// <summary>Adds <c>--env NAME</c> for each credential, locale and time zone variable that is set, and builds the CLI's own environment.</summary>
     /// <param name="args">Container arguments.</param>
@@ -346,7 +425,7 @@ public static class AgentContainerCommand
     private static void RequireProxy(string? proxy)
     {
         if (!string.IsNullOrWhiteSpace(proxy)
-            && (!Uri.TryCreate(proxy.Trim(), UriKind.Absolute, out var uri) || uri.Scheme is not ("http" or "https")))
+            && !WebUriParser.TryParse(proxy.Trim(), out _))
         {
             throw new ArgumentException("The proxy must be an http:// or https:// URL.", nameof(proxy));
         }
@@ -383,8 +462,7 @@ public static class AgentContainerCommand
             throw new ArgumentException($"{parameterName} must be an absolute path.", parameterName);
         }
 
-        // A Windows drive letter is the only colon allowed; Docker Desktop reads "C:\folder:/target" itself.
-        var rest = OperatingSystem.IsWindows() && path.Length > DrivePrefixLength && path[1] == ':' ? path[DrivePrefixLength..] : path;
+        var rest = StripDrivePrefix(path, OperatingSystem.IsWindows());
         if (rest.Contains(':', StringComparison.Ordinal) || path.Contains(',', StringComparison.Ordinal) || path.Contains('\n', StringComparison.Ordinal))
         {
             throw new ArgumentException($"{parameterName} must not contain ':', ',' or a line break.", parameterName);

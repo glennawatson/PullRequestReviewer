@@ -62,7 +62,7 @@ public sealed class DevTunnelProvider : ITunnelProvider
         ArgumentNullException.ThrowIfNull(localOrigin);
         ArgumentNullException.ThrowIfNull(settings);
 
-        var binary = CliProcessHelpers.FindExecutable(explicitExecutable: null, BinaryName) ?? BinaryName;
+        var binary = CliProcessHelpers.ResolveCommand(BinaryName);
         var args = BuildArguments(localOrigin, settings);
         return TunnelSessionHelpers.StartCliTunnelAsync(
             TunnelKind.DevTunnel,

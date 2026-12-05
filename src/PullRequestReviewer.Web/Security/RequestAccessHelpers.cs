@@ -6,6 +6,7 @@ using System.Globalization;
 using System.Security.Claims;
 using PullRequestReviewer.Agents;
 using PullRequestReviewer.Configuration;
+using PullRequestReviewer.Execution;
 using PullRequestReviewer.Security;
 using PullRequestReviewer.Tunnels;
 
@@ -145,7 +146,7 @@ public static class RequestAccessHelpers
             return true;
         }
 
-        if (!Uri.TryCreate(origin, UriKind.Absolute, out var originUri))
+        if (!WebUriParser.TryParse(origin, out var originUri))
         {
             return false;
         }

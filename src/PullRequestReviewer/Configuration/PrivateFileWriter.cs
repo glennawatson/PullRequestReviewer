@@ -64,12 +64,18 @@ public static class PrivateFileWriter
     private static string PrepareTempPath(string path)
     {
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
-        if (!string.IsNullOrWhiteSpace(directory) && !Directory.Exists(directory))
+        if (string.IsNullOrWhiteSpace(directory) || Directory.Exists(directory))
         {
-            _ = OperatingSystem.IsWindows()
-                ? Directory.CreateDirectory(directory)
-                : Directory.CreateDirectory(directory, PrivateDirectoryMode);
+            return $"{path}.{Guid.NewGuid():N}.tmp";
         }
+
+        if (!OperatingSystem.IsWindows())
+        {
+            _ = Directory.CreateDirectory(directory, PrivateDirectoryMode);
+        }
+
+        // On Unix the folder already exists with private permissions, so this only creates it on Windows.
+        _ = Directory.CreateDirectory(directory);
 
         var tempPath = $"{path}.{Guid.NewGuid():N}.tmp";
         return tempPath;

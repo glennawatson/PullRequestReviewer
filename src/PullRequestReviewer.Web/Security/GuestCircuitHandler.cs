@@ -125,7 +125,7 @@ public sealed class GuestCircuitHandler : CircuitHandler, IDisposable
             "access",
             "circuit.limit",
             AuditOutcomes.Denied,
-            $"invite:{inviteId} ({user.Identity?.Name})",
+            $"invite:{inviteId} ({user.FindFirst(ClaimTypes.Name)?.Value})",
             source: null,
             target: null,
             $"More than {GuestCircuitLimiter.Limit} open pages.");

@@ -19,9 +19,6 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
         "Pick a pull request and start a review. The app checks it out into a temporary folder, the coding agent reads it "
         + "with read-only tools, and the app posts the agent's review as a comment. The folder is deleted afterwards.";
 
-    /// <summary>Tracks whether the initial background repository sync has been triggered.</summary>
-    private bool _initialSyncTriggered;
-
     /// <summary>Gets or sets the signed-in user.</summary>
     [Parameter]
     [EditorRequired]
@@ -32,7 +29,7 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
 
     /// <summary>Gets the terminal output text or default instructions.</summary>
     protected string TerminalText =>
-        ViewModel is { LiveLogLines.Count: > 0 }
+        ViewModel!.LiveLogLines.Count > 0
             ? string.Join('\n', ViewModel.LiveLogLines)
             : DefaultTerminalHint;
 
@@ -40,56 +37,35 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
     protected override void OnParametersSet()
     {
         base.OnParametersSet();
-        if (ViewModel is not null)
-        {
-            ViewModel.Requester = Requester;
-        }
+
+        // The view model is injected before the first parameters are set, so it is never null here or in the handlers below.
+        ViewModel!.Requester = Requester;
     }
 
     /// <inheritdoc />
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         await base.OnAfterRenderAsync(firstRender).ConfigureAwait(true);
-        if (!firstRender
-            || _initialSyncTriggered
-            || !Requester.IsOwner
-            || ViewModel is not { MatchingRepositories.Count: 0, AllowedOwners.Count: > 0 })
+
+        // The first render happens once per page, so the list is fetched at most once.
+        if (!firstRender || !Requester.IsOwner || ViewModel!.MatchingRepositories.Count != 0 || ViewModel.AllowedOwners.Count == 0)
         {
             return;
         }
 
-        _initialSyncTriggered = true;
         _ = await ViewModel.SyncRepositoriesCommand.Execute();
     }
 
     /// <summary>Executes <see cref="ReviewStudioViewModel.SyncRepositoriesCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    protected async Task OnSyncClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.SyncRepositoriesCommand.Execute();
-        }
-    }
+    protected async Task OnSyncClickedAsync() => _ = await ViewModel!.SyncRepositoriesCommand.Execute();
 
     /// <summary>Executes <see cref="ReviewStudioViewModel.SelectRepositoryCommand"/>.</summary>
     /// <param name="repository">Selected repository.</param>
     /// <returns>A task representing command execution.</returns>
-    protected async Task OnRepositorySelectedAsync(GitHubRepository repository)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.SelectRepositoryCommand.Execute(repository);
-        }
-    }
+    protected async Task OnRepositorySelectedAsync(GitHubRepository repository) => _ = await ViewModel!.SelectRepositoryCommand.Execute(repository);
 
     /// <summary>Executes <see cref="ReviewStudioViewModel.StartReviewCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    protected async Task OnStartReviewClickedAsync()
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.StartReviewCommand.Execute();
-        }
-    }
+    protected async Task OnStartReviewClickedAsync() => _ = await ViewModel!.StartReviewCommand.Execute();
 }

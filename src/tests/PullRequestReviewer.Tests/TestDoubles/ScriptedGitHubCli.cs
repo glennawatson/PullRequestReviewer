@@ -23,6 +23,9 @@ internal sealed class ScriptedGitHubCli
     /// <summary>Claude Code's project configuration folder.</summary>
     private const string ClaudeFolder = ".claude";
 
+    /// <summary>Exit code of a crashing agent.</summary>
+    private const int AgentCrashExitCode = 2;
+
     /// <summary>Agent binary names.</summary>
     private static readonly HashSet<string> AgentCommands = ["claude", "codex", "agy"];
 
@@ -31,6 +34,18 @@ internal sealed class ScriptedGitHubCli
 
     /// <summary>Gets or sets the review the agent prints.</summary>
     public string AgentOutput { get; set; } = "Looks good. One nit in src/Foo.cs line 3.";
+
+    /// <summary>Gets or sets the step that fails: <c>pr view</c>, <c>agent</c>, <c>agent-cancel</c> or <c>post</c>.</summary>
+    public string FailStep { get; set; } = string.Empty;
+
+    /// <summary>Gets or sets the review text the agent writes to its answer file, or <see langword="null"/> to write none.</summary>
+    public string? AgentFileOutput { get; set; }
+
+    /// <summary>Gets or sets how many extra output lines the agent prints.</summary>
+    public int ExtraAgentLines { get; set; }
+
+    /// <summary>Gets or sets the link GitHub returns for a posted review.</summary>
+    public string PostedLink { get; set; } = ReviewUrl;
 
     /// <summary>Gets or sets a value indicating whether <c>gh api repos/o/r</c> reports the repository as private.</summary>
     public bool RepositoryIsPrivate { get; set; }
@@ -104,11 +119,7 @@ internal sealed class ScriptedGitHubCli
         var args = spec.Arguments;
         if (AgentCommands.Contains(spec.FileName))
         {
-            AgentSpec = spec;
-            AgentSawPlantedConfiguration = HasPlantedConfiguration(spec.WorkingDirectory!);
-            observer?.OnNext("agent: reading the diff");
-            await AgentGate.WaitAsync(cancellationToken);
-            return new(0, AgentOutput, string.Empty);
+            return await RunAgentAsync(spec, observer, cancellationToken);
         }
 
         if (ContainerEngines.Contains(spec.FileName) && args.Count > 0)
@@ -119,7 +130,7 @@ internal sealed class ScriptedGitHubCli
         return (spec.FileName, args.Count > 1 ? $"{args[0]} {args[1]}" : string.Empty) switch
         {
             ("gh", "repo clone") => Clone(args[3]),
-            ("gh", "pr view") => new(0, PullRequestState, string.Empty),
+            ("gh", "pr view") => FailStep == "pr view" ? new(1, string.Empty, "not found") : new(0, PullRequestState, string.Empty),
             ("gh", "pr diff") => new(0, "diff --git a/src/Foo.cs b/src/Foo.cs", string.Empty),
             ("gh", "api --method") => await PostAsync(args, cancellationToken),
             ("gh", _) when args.Count > 0 && args[0] == "api" => new(0, RepositoryIsPrivate ? "true" : "false", string.Empty),
@@ -128,15 +139,37 @@ internal sealed class ScriptedGitHubCli
         };
     }
 
+    /// <summary>Plays the agent running on this machine.</summary>
+    /// <param name="spec">Agent process.</param>
+    /// <param name="observer">Live output.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Scripted result.</returns>
+    private async Task<ProcessResult> RunAgentAsync(ProcessSpec spec, IObserver<string>? observer, CancellationToken cancellationToken)
+    {
+        AgentSpec = spec;
+        AgentSawPlantedConfiguration = HasPlantedConfiguration(spec.WorkingDirectory!);
+        observer?.OnNext("agent: reading the diff");
+        for (var i = 0; i < ExtraAgentLines; i++)
+        {
+            observer?.OnNext($"agent: line {i}");
+        }
+
+        await AgentGate.WaitAsync(cancellationToken);
+        return await FinishAgentAsync(spec.WorkingDirectory!, cancellationToken);
+    }
+
     /// <summary>Plays a container CLI: <c>run</c> acts as the agent, <c>rm</c> records the clean-up.</summary>
     /// <param name="spec">Container CLI process.</param>
     /// <param name="observer">Live output.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Scripted result.</returns>
+    /// <exception cref="OperationCanceledException">Thrown for the <c>agent-cancel</c> step.</exception>
     private async Task<ProcessResult> RunContainerAsync(ProcessSpec spec, IObserver<string>? observer, CancellationToken cancellationToken)
     {
         if (spec.Arguments[0] == "rm")
         {
+            // A real container CLI finishes later, so the caller's await pauses here as it would in production.
+            await Task.Yield();
             RemovedContainers.Add(spec.Arguments[^1]);
             return new(0, string.Empty, string.Empty);
         }
@@ -153,6 +186,11 @@ internal sealed class ScriptedGitHubCli
 
         observer?.OnNext("agent: reading the diff");
         await AgentGate.WaitAsync(cancellationToken);
+        if (FailStep == "agent-cancel")
+        {
+            throw new OperationCanceledException();
+        }
+
         return new(0, AgentOutput, string.Empty);
     }
 
@@ -163,6 +201,11 @@ internal sealed class ScriptedGitHubCli
     private async Task<ProcessResult> PostAsync(IReadOnlyList<string> args, CancellationToken cancellationToken)
     {
         PostArguments = args;
+        if (FailStep == "post")
+        {
+            return new(1, string.Empty, "rejected");
+        }
+
         foreach (var arg in args)
         {
             if (arg.StartsWith("body=@", StringComparison.Ordinal))
@@ -171,6 +214,31 @@ internal sealed class ScriptedGitHubCli
             }
         }
 
-        return new(0, ReviewUrl, string.Empty);
+        return new(0, PostedLink, string.Empty);
+    }
+
+    /// <summary>Ends a scripted agent run: it fails, is cut short, or answers on standard output and optionally in its answer file.</summary>
+    /// <param name="repoDir">Checkout folder the agent ran in.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Scripted result.</returns>
+    /// <exception cref="OperationCanceledException">Thrown for the <c>agent-cancel</c> step.</exception>
+    private async Task<ProcessResult> FinishAgentAsync(string repoDir, CancellationToken cancellationToken)
+    {
+        if (FailStep == "agent-cancel")
+        {
+            throw new OperationCanceledException();
+        }
+
+        if (FailStep == "agent")
+        {
+            return new(AgentCrashExitCode, string.Empty, "agent crashed");
+        }
+
+        if (AgentFileOutput is not null)
+        {
+            await File.WriteAllTextAsync(Path.Combine(Path.GetDirectoryName(repoDir)!, "review.md"), AgentFileOutput, cancellationToken);
+        }
+
+        return new(0, AgentOutput, string.Empty);
     }
 }

@@ -486,7 +486,7 @@ public sealed class PullRequestReviewDispatcher : IDisposable
         var outputPath = Path.Combine(checkout.RootDirectory, ReviewOutputFileName);
         var request = new AgentReviewRequest(
             checkout.RepositoryDirectory,
-            ReviewPromptHelpers.BuildReviewPrompt(run.Target.Owner, run.Target.Repository, run.Target.PullNumber),
+            ReviewPromptHelpers.BuildReviewPrompt(run.Target.Owner, run.Target.Repository, run.Target.PullNumber, agentSettings.ReviewInstructions),
             outputPath,
             agentSettings,
             CliProcessHelpers.BuildAgentEnvironment(CliProcessHelpers.ReadCurrentEnvironment()));
@@ -515,7 +515,7 @@ public sealed class PullRequestReviewDispatcher : IDisposable
         // Any answer file stays in the container's private /tmp; every supported agent also prints it to stdout.
         var request = new AgentReviewRequest(
             AgentContainerCommand.WorkspacePath,
-            ReviewPromptHelpers.BuildReviewPrompt(run.Target.Owner, run.Target.Repository, run.Target.PullNumber),
+            ReviewPromptHelpers.BuildReviewPrompt(run.Target.Owner, run.Target.Repository, run.Target.PullNumber, agentSettings.ReviewInstructions),
             AgentContainerCommand.ScratchOutputPath,
             agentSettings with { ExecutablePath = null },
             new Dictionary<string, string?>(StringComparer.Ordinal));
@@ -524,19 +524,21 @@ public sealed class PullRequestReviewDispatcher : IDisposable
         var containerName = $"prr-agent-{run.Id}";
         var spec = AgentContainerCommand.Build(agent.CreateReviewProcess(request), container, checkout.RepositoryDirectory, containerName, hostEnvironment);
 
-        try
+        // Wait for the agent without throwing, so the container is removed whether the review finished, failed or was
+        // cut short; awaiting the run again afterwards returns its result or rethrows its own error.
+        var agentRun = _processRunner.RunAsync(spec, run.LineObserver, token);
+        await ((Task)agentRun).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        // Stopping the CLI does not always stop the container, so remove it by name. It is usually gone already.
+        using (var cleanupCts = new CancellationTokenSource(ContainerCleanupTimeout))
         {
-            var result = await _processRunner.RunAsync(spec, run.LineObserver, token).ConfigureAwait(false);
-            return (result, Path.Combine(checkout.RootDirectory, ReviewOutputFileName));
-        }
-        finally
-        {
-            // Stopping the CLI does not always stop the container, so remove it by name. It is usually gone already.
-            using var cleanupCts = new CancellationTokenSource(ContainerCleanupTimeout);
             _ = await _processRunner
                 .RunAsync(AgentContainerCommand.BuildRemove(container, containerName, hostEnvironment), outputObserver: null, cleanupCts.Token)
                 .ConfigureAwait(false);
         }
+
+        var result = await agentRun.ConfigureAwait(false);
+        return (result, Path.Combine(checkout.RootDirectory, ReviewOutputFileName));
     }
 
     /// <summary>Checks that the pull request is open and, for a collaborator, that the repository is public unless allowed.</summary>
@@ -615,7 +617,7 @@ public sealed class PullRequestReviewDispatcher : IDisposable
             throw new InvalidOperationException($"GitHub rejected the review: {result.StandardError.Trim()}");
         }
 
-        return Uri.TryCreate(result.StandardOutput.Trim(), UriKind.Absolute, out var url) && url.Scheme == Uri.UriSchemeHttps ? url : null;
+        return WebUriParser.TryParse(result.StandardOutput.Trim(), out var url) && url.Scheme == Uri.UriSchemeHttps ? url : null;
     }
 
     /// <summary>Records a review event for <paramref name="requester"/>.</summary>

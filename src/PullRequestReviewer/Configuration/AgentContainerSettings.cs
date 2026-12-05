@@ -15,6 +15,10 @@ namespace PullRequestReviewer.Configuration;
 /// <param name="HomeVolume">Optional named volume or absolute host folder mounted as the agent's home, holding its sign-in.</param>
 /// <param name="MemoryMegabytes">Memory limit in megabytes.</param>
 /// <param name="MaxProcesses">Process limit, which stops fork bombs.</param>
+/// <param name="Runtime">Optional OCI runtime such as <c>runsc</c> (gVisor), <c>krun</c> (libkrun microVM) or <c>kata</c>; <see langword="null"/> uses the engine's default.</param>
+/// <param name="Cpus">Optional CPU limit, such as 2 or 1.5; <see langword="null"/> leaves CPU unlimited.</param>
+/// <param name="TmpMegabytes">Size of the in-memory <c>/tmp</c> in megabytes.</param>
+/// <param name="PullPolicy">When the engine downloads the image; <see cref="ContainerPullPolicy.EngineDefault"/> adds no option.</param>
 [DebuggerDisplay("AgentContainerSettings: {Engine} {Image} (Enabled={Enabled})")]
 public sealed record AgentContainerSettings(
     bool Enabled,
@@ -24,7 +28,11 @@ public sealed record AgentContainerSettings(
     string? HttpsProxy,
     string? HomeVolume,
     int MemoryMegabytes,
-    int MaxProcesses)
+    int MaxProcesses,
+    string? Runtime = null,
+    double? Cpus = null,
+    int TmpMegabytes = AgentContainerSettings.DefaultTmpMegabytesValue,
+    ContainerPullPolicy PullPolicy = ContainerPullPolicy.EngineDefault)
 {
     /// <summary>Default memory limit in megabytes.</summary>
     private const int DefaultMemoryMegabytesValue = 4096;
@@ -32,11 +40,17 @@ public sealed record AgentContainerSettings(
     /// <summary>Default process limit.</summary>
     private const int DefaultMaxProcessesValue = 512;
 
+    /// <summary>Default in-memory <c>/tmp</c> size in megabytes.</summary>
+    private const int DefaultTmpMegabytesValue = 1024;
+
     /// <summary>Gets the default memory limit in megabytes.</summary>
     public static int DefaultMemoryMegabytes => DefaultMemoryMegabytesValue;
 
     /// <summary>Gets the default process limit.</summary>
     public static int DefaultMaxProcesses => DefaultMaxProcessesValue;
+
+    /// <summary>Gets the default in-memory <c>/tmp</c> size in megabytes.</summary>
+    public static int DefaultTmpMegabytes => DefaultTmpMegabytesValue;
 
     /// <summary>Gets the default settings: off, using Docker and the agent image built from <c>docker/agent.Dockerfile</c>.</summary>
     public static AgentContainerSettings Default { get; } = new(

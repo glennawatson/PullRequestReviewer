@@ -38,7 +38,7 @@ Please do not open a public issue for a security problem.
    | ngrok | Use a reserved domain with an OAuth or traffic policy. |
    | Tailscale | Prefer Serve (your tailnet only) over Funnel (the public internet). |
 
-4. **Run reviews in a container.** Turn on **Admin > Coding agent > Run each review in its own container**, and use the egress proxy so the agent can only reach the sites you allow. See the [setup guide](docs/setup.md).
+4. **Run reviews in a container.** Turn on **Admin > Review sandbox > Run each review in a fresh container**, and choose **Only allowed sites** so the agent can only reach the sites you allow. For a separate kernel per review, pick gVisor, libkrun or Kata Containers as the runtime. See the [setup guide](docs/setup.md).
 5. **Keep the allow list small.** List only the organisations and repositories you are happy for others to request reviews on.
 6. **Keep your tools up to date.** Update PullRequestReviewer, your coding agent CLI, `gh`, your tunnel CLI and your container images regularly.
 7. **Keep the audit log.** The log is written through standard .NET logging under the `PullRequestReviewer.Audit` category. Send the console output to a file or log collector if you want a permanent record.

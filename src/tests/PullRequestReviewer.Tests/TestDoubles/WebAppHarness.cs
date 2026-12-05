@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
 using Microsoft.AspNetCore.Builder;
@@ -12,6 +13,8 @@ using Microsoft.Extensions.DependencyInjection;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.Execution;
 using PullRequestReviewer.Security;
+using PullRequestReviewer.Web;
+using Splat;
 
 namespace PullRequestReviewer.Tests.TestDoubles;
 
@@ -19,6 +22,14 @@ namespace PullRequestReviewer.Tests.TestDoubles;
 [DebuggerDisplay("WebAppHarness")]
 internal sealed class WebAppHarness : IAsyncDisposable
 {
+    /// <summary>One repository as GitHub returns it.</summary>
+    private const string RepositoryJson =
+        """{"name":"ReactiveUI","full_name":"reactiveui/ReactiveUI","owner":{"login":"reactiveui"},"description":"MVVM framework","private":false}""";
+
+    /// <summary>One open pull request as GitHub returns it.</summary>
+    private const string PullRequestJson =
+        """{"number":77,"title":"Fix scheduler","draft":true,"user":{"login":"alice"},"head":{"ref":"fix","sha":"abc"},"base":{"ref":"main","sha":"def"}}""";
+
     /// <summary>Temporary folder for settings and invites.</summary>
     private readonly string _tempDir;
 
@@ -28,6 +39,9 @@ internal sealed class WebAppHarness : IAsyncDisposable
     /// <summary>Settings store.</summary>
     private readonly ReviewerSettingsStore _store;
 
+    /// <summary>Process-wide locator in use before the app replaced it with its own service provider.</summary>
+    private readonly IDependencyResolver _previousLocator;
+
     /// <summary>Initializes a new instance of the <see cref="WebAppHarness"/> class.</summary>
     /// <param name="tempDir">Temporary folder.</param>
     /// <param name="app">Built application.</param>
@@ -35,9 +49,11 @@ internal sealed class WebAppHarness : IAsyncDisposable
     /// <param name="inviteGate">Invite gate.</param>
     /// <param name="auditLog">Audit log.</param>
     /// <param name="cli">Scripted CLIs.</param>
-    private WebAppHarness(string tempDir, WebApplication app, ReviewerSettingsStore store, InviteGate inviteGate, SecurityAuditLog auditLog, ScriptedGitHubCli cli)
+    /// <param name="previousLocator">Locator to restore when the app stops.</param>
+    private WebAppHarness(string tempDir, WebApplication app, ReviewerSettingsStore store, InviteGate inviteGate, SecurityAuditLog auditLog, ScriptedGitHubCli cli, IDependencyResolver previousLocator)
     {
         _tempDir = tempDir;
+        _previousLocator = previousLocator;
         _app = app;
         _store = store;
         InviteGate = inviteGate;
@@ -65,11 +81,17 @@ internal sealed class WebAppHarness : IAsyncDisposable
     /// <summary>Gets the scripted CLIs.</summary>
     public ScriptedGitHubCli Cli { get; }
 
+    /// <summary>Gets the application services.</summary>
+    public IServiceProvider Services => _app.Services;
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
         await _app.StopAsync(CancellationToken.None);
         await _app.DisposeAsync();
+
+        // The app points the global locator at its own service provider, which is now disposed.
+        AppLocator.SetLocator(_previousLocator);
         InviteGate.Dispose();
         AuditLog.Dispose();
         _store.Dispose();
@@ -91,15 +113,17 @@ internal sealed class WebAppHarness : IAsyncDisposable
         var auditLog = new SecurityAuditLog(TimeProvider.System);
         var cli = new ScriptedGitHubCli();
 
+        var previousLocator = AppLocator.GetLocator();
         var builder = WebApplication.CreateBuilder();
         _ = builder.WebHost.UseTestServer();
         Program.ConfigureHost(builder, store, inviteGate, auditLog);
         _ = builder.Services.AddSingleton<IProcessRunner>(cli.CreateRunner());
+        _ = builder.Services.AddSingleton<HttpMessageHandler>(new StubHttpMessageHandler(AnswerGitHub));
 
         var app = builder.Build();
         Program.ConfigurePipeline(app);
         await app.StartAsync(cancellationToken);
-        return new(tempDir, app, store, inviteGate, auditLog, cli);
+        return new(tempDir, app, store, inviteGate, auditLog, cli, previousLocator);
     }
 
     /// <summary>Sends one request.</summary>
@@ -141,4 +165,23 @@ internal sealed class WebAppHarness : IAsyncDisposable
                 request.Body = new MemoryStream(Encoding.UTF8.GetBytes($"token={Uri.EscapeDataString(inviteToken)}"));
             },
             cancellationToken);
+
+    /// <summary>Answers GitHub calls made with the saved token: one repository, and one open draft pull request in it.</summary>
+    /// <param name="request">Request.</param>
+    /// <returns>Status and JSON body.</returns>
+    private static (HttpStatusCode Status, string Json) AnswerGitHub(HttpRequestMessage request)
+    {
+        if (request.Headers.Authorization?.Parameter != "tok")
+        {
+            return (HttpStatusCode.Unauthorized, "{}");
+        }
+
+        var path = request.RequestUri!.AbsolutePath;
+        if (path.EndsWith("/pulls", StringComparison.Ordinal))
+        {
+            return (HttpStatusCode.OK, $"[{PullRequestJson}]");
+        }
+
+        return path.StartsWith("/repos/", StringComparison.Ordinal) ? (HttpStatusCode.OK, RepositoryJson) : (HttpStatusCode.OK, $"[{RepositoryJson}]");
+    }
 }

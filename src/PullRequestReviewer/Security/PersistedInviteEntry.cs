@@ -11,7 +11,7 @@ namespace PullRequestReviewer.Security;
 /// <param name="Label">Collaborator label.</param>
 /// <param name="TokenHash">Lowercase SHA-256 hex digest of the raw invite token.</param>
 /// <param name="CreatedAt">UTC creation timestamp.</param>
-/// <param name="ExpiresAt">Optional UTC expiration timestamp.</param>
+/// <param name="ExpiresAt">UTC expiration timestamp; files written before expiry was required leave it out, which loads as <see langword="default"/>.</param>
 /// <param name="AccessCount">Redemption and API access count.</param>
 /// <param name="LastUsedAt">Optional UTC timestamp of last use.</param>
 [DebuggerDisplay("PersistedInviteEntry: {Id} ({Label})")]
@@ -20,6 +20,6 @@ internal sealed record PersistedInviteEntry(
     string Label,
     string TokenHash,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? ExpiresAt,
+    DateTimeOffset ExpiresAt,
     int AccessCount,
     DateTimeOffset? LastUsedAt);

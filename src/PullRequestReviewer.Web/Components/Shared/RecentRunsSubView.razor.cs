@@ -15,22 +15,10 @@ public partial class RecentRunsSubView : ReactiveComponentBase<ReviewStudioViewM
     /// <summary>Executes <see cref="ReviewStudioViewModel.SelectRunCommand"/>.</summary>
     /// <param name="run">Selected review run.</param>
     /// <returns>A task representing command execution.</returns>
-    protected async Task SelectRunAsync(ReviewRun run)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.SelectRunCommand.Execute(run);
-        }
-    }
+    protected async Task SelectRunAsync(ReviewRun run) => _ = await ViewModel!.SelectRunCommand.Execute(run);
 
     /// <summary>Executes <see cref="ReviewStudioViewModel.CancelReviewCommand"/>.</summary>
     /// <param name="runId">Run ID to cancel.</param>
     /// <returns>A task representing command execution.</returns>
-    protected async Task CancelRunAsync(string runId)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.CancelReviewCommand.Execute(runId);
-        }
-    }
+    protected async Task CancelRunAsync(string runId) => _ = await ViewModel!.CancelReviewCommand.Execute(runId);
 }

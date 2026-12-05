@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace PullRequestReviewer.Agents;
 
@@ -12,6 +13,9 @@ public static class ReviewPromptHelpers
     /// <summary>File name of the pull request diff written into the checkout.</summary>
     private const string DiffFileNameValue = "PULL_REQUEST.diff";
 
+    /// <summary>Longest owner guidance added to a prompt.</summary>
+    private const int MaxOwnerInstructionChars = 4000;
+
     /// <summary>Gets the file name of the pull request diff written into the checkout.</summary>
     public static string DiffFileName => DiffFileNameValue;
 
@@ -20,7 +24,40 @@ public static class ReviewPromptHelpers
     /// <param name="repo">Repository name.</param>
     /// <param name="pullNumber">Pull request number.</param>
     /// <returns>Prompt text.</returns>
-    public static string BuildReviewPrompt(string owner, string repo, int pullNumber)
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string BuildReviewPrompt(string owner, string repo, int pullNumber) =>
+        BuildReviewPrompt(owner, repo, pullNumber, ownerInstructions: null);
+
+    /// <summary>Builds the review prompt, adding the owner's own review guidance at the end when there is any.</summary>
+    /// <param name="owner">Repository owner login.</param>
+    /// <param name="repo">Repository name.</param>
+    /// <param name="pullNumber">Pull request number.</param>
+    /// <param name="ownerInstructions">Optional guidance set by the owner in Admin, such as areas to focus on.</param>
+    /// <returns>Prompt text.</returns>
+    public static string BuildReviewPrompt(string owner, string repo, int pullNumber, string? ownerInstructions)
+    {
+        var prompt = BuildBasePrompt(owner, repo, pullNumber);
+        if (string.IsNullOrWhiteSpace(ownerInstructions))
+        {
+            return prompt;
+        }
+
+        var instructions = ownerInstructions.Trim();
+        if (instructions.Length > MaxOwnerInstructionChars)
+        {
+            instructions = instructions[..MaxOwnerInstructionChars];
+        }
+
+        // The owner's guidance comes from Admin, never from the pull request, so it is trusted and goes last.
+        return $"{prompt}{Environment.NewLine}Guidance from the owner of this review service:{Environment.NewLine}{instructions}";
+    }
+
+    /// <summary>Builds the fixed part of the review prompt.</summary>
+    /// <param name="owner">Repository owner login.</param>
+    /// <param name="repo">Repository name.</param>
+    /// <param name="pullNumber">Pull request number.</param>
+    /// <returns>Prompt text.</returns>
+    private static string BuildBasePrompt(string owner, string repo, int pullNumber)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(repo);

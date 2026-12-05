@@ -1,0 +1,141 @@
+@inherits ReactiveComponentBase<AgentSetupViewModel>
+
+@if (ViewModel is not null)
+{
+    <label class="toggle">
+        <input type="checkbox" @bind="ViewModel.ContainerEnabled" />
+        <span>
+            <strong>Run each review in a fresh container</strong>
+            <span class="muted">Recommended. Every review gets a new, locked-down container that sees only the pull request, read-only, and is deleted afterwards. Works with Docker, Podman, nerdctl and Finch.</span>
+        </span>
+    </label>
+
+    @if (ViewModel.ContainerEnabled)
+    {
+        <div class="option-grid">
+        <fieldset class="option-group">
+            <legend>1. Container</legend>
+            <div class="field-row">
+                <div class="field field-narrow">
+                    <label for="ctr-engine">Container CLI</label>
+                    <input id="ctr-engine" type="text" list="ctr-engines" placeholder="docker" @bind="ViewModel.Engine" />
+                    <datalist id="ctr-engines">
+                        <option value="docker"></option>
+                        <option value="podman"></option>
+                        <option value="nerdctl"></option>
+                        <option value="finch"></option>
+                    </datalist>
+                </div>
+                <div class="field">
+                    <label for="ctr-image">Agent image</label>
+                    <input id="ctr-image" type="text" list="ctr-images" placeholder="pull-request-reviewer-agent:dotnet" @bind="ViewModel.Image" />
+                    <datalist id="ctr-images">
+                        @foreach (var image in AgentImages)
+                        {
+                            <option value="@image"></option>
+                        }
+                    </datalist>
+                </div>
+            </div>
+            <div class="field">
+                <label for="ctr-pull">Download the image</label>
+                <select id="ctr-pull" @bind="ViewModel.PullPolicy">
+                    <option value="@ContainerPullPolicy.EngineDefault">Engine default</option>
+                    <option value="@ContainerPullPolicy.Missing">Only when missing</option>
+                    <option value="@ContainerPullPolicy.Always">Check for updates every review</option>
+                    <option value="@ContainerPullPolicy.Never">Never (use the local image)</option>
+                </select>
+            </div>
+            <span class="hint">Pick the image for your project's language. Build them from docker/agent.Dockerfile, or use your own image with the agent installed.</span>
+        </fieldset>
+
+        <fieldset class="option-group">
+            <legend>2. Isolation</legend>
+            <div class="field">
+                <label for="ctr-runtime">Runtime</label>
+                <select id="ctr-runtime" @bind="ViewModel.Runtime">
+                    @foreach (var runtime in RuntimeChoices(ViewModel.Runtime))
+                    {
+                        <option value="@runtime.Name">@runtime.Label</option>
+                    }
+                </select>
+                <span class="hint">@RuntimeHint(ViewModel.Runtime)</span>
+            </div>
+            <details class="disclosure">
+                <summary>Other runtime</summary>
+                <div class="field">
+                    <label for="ctr-runtime-name">Runtime name</label>
+                    <input id="ctr-runtime-name" type="text" placeholder="e.g. io.containerd.runsc.v1" @bind="ViewModel.Runtime" />
+                </div>
+            </details>
+        </fieldset>
+
+        <fieldset class="option-group">
+            <legend>3. Network</legend>
+            <div class="field">
+                <label for="ctr-network-mode">What the agent can reach</label>
+                <select id="ctr-network-mode" @bind="ViewModel.NetworkMode">
+                    <option value="@SandboxNetworkMode.AllowList">Only allowed sites (recommended)</option>
+                    <option value="@SandboxNetworkMode.FullInternet">Full internet</option>
+                    <option value="@SandboxNetworkMode.None">No network (local models only)</option>
+                    <option value="@SandboxNetworkMode.Custom">My own network and proxy</option>
+                </select>
+                <span class="hint">@NetworkHint(ViewModel.NetworkMode)</span>
+            </div>
+            @if (ViewModel.NetworkMode == SandboxNetworkMode.Custom)
+            {
+                <div class="field-row">
+                    <div class="field">
+                        <label for="ctr-network">Network</label>
+                        <input id="ctr-network" type="text" placeholder="Engine default" @bind="ViewModel.Network" />
+                    </div>
+                    <div class="field">
+                        <label for="ctr-proxy">Egress proxy</label>
+                        <input id="ctr-proxy" type="text" placeholder="http://proxy:3128" @bind="ViewModel.Proxy" />
+                    </div>
+                </div>
+            }
+        </fieldset>
+
+        <fieldset class="option-group">
+            <legend>4. Sign-in</legend>
+            <div class="field">
+                <label for="ctr-home">Sign-in volume</label>
+                <input id="ctr-home" type="text" placeholder="Blank: use API keys from this app's environment" @bind="ViewModel.HomeVolume" />
+                <span class="hint">To use a subscription instead of an API key, sign the agent in once into a volume (see the setup guide) and name it here.</span>
+            </div>
+        </fieldset>
+
+        <fieldset class="option-group">
+            <legend>5. Limits</legend>
+            <div class="field-row">
+                <div class="field">
+                    <label for="ctr-memory">Memory (MB)</label>
+                    <input id="ctr-memory" type="number" min="256" step="256" @bind="ViewModel.MemoryMegabytes" />
+                </div>
+                <div class="field">
+                    <label for="ctr-cpus">CPUs</label>
+                    <input id="ctr-cpus" type="number" min="0.25" step="0.25" placeholder="No limit" @bind="ViewModel.Cpus" />
+                </div>
+            </div>
+            <div class="field-row">
+                <div class="field">
+                    <label for="ctr-pids">Processes</label>
+                    <input id="ctr-pids" type="number" min="64" @bind="ViewModel.MaxProcesses" />
+                </div>
+                <div class="field">
+                    <label for="ctr-tmp">Scratch space (MB)</label>
+                    <input id="ctr-tmp" type="number" min="64" step="64" @bind="ViewModel.TmpMegabytes" />
+                </div>
+            </div>
+            <span class="hint">Always on: read-only file system, no Linux capabilities, no privilege escalation, and scratch space kept in memory.</span>
+        </fieldset>
+        </div>
+    }
+    else
+    {
+        <p class="hint">Off: the agent runs on this machine in its own read-only mode. Turn this on for stronger isolation.</p>
+    }
+
+    <ReviewCommandPreview ViewModel="ViewModel" />
+}

@@ -61,7 +61,7 @@ public sealed class TailscaleTunnelProvider : ITunnelProvider
         ArgumentNullException.ThrowIfNull(localOrigin);
         ArgumentNullException.ThrowIfNull(settings);
 
-        var binary = CliProcessHelpers.FindExecutable(explicitExecutable: null, BinaryName) ?? BinaryName;
+        var binary = CliProcessHelpers.ResolveCommand(BinaryName);
         var mode = _publicFunnel ? "funnel" : "serve";
         var portText = localOrigin.Port.ToString(CultureInfo.InvariantCulture);
         var configuredUri = TunnelSessionHelpers.TryParseConfiguredUri(settings.PublicBaseUrl);

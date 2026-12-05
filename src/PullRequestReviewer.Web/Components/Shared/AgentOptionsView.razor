@@ -1,0 +1,99 @@
+@inherits ReactiveComponentBase<AgentSetupViewModel>
+
+@if (ViewModel is not null)
+{
+    <div class="field">
+        <label for="agent-kind">Agent</label>
+        <select id="agent-kind" @bind="ViewModel.Kind">
+            <option value="@AgentKind.ClaudeCode">Claude Code (claude)</option>
+            <option value="@AgentKind.Codex">OpenAI Codex CLI (codex)</option>
+            <option value="@AgentKind.Antigravity">Google Antigravity CLI (agy)</option>
+        </select>
+        <span class="hint">@AgentHint(ViewModel.Kind)</span>
+    </div>
+
+    <div class="field-row">
+        <div class="field">
+            <label for="agent-model">Model</label>
+            <input id="agent-model" type="text" placeholder="Agent default" @bind="ViewModel.Model" />
+        </div>
+        <div class="field field-narrow">
+            <label for="agent-effort">Effort</label>
+            <select id="agent-effort" @bind="ViewModel.Effort">
+                <option value="@ReviewEffort.AgentDefault">Agent default</option>
+                <option value="@ReviewEffort.Low">Low</option>
+                <option value="@ReviewEffort.Medium">Medium</option>
+                <option value="@ReviewEffort.High">High</option>
+                <option value="@ReviewEffort.ExtraHigh">Extra high</option>
+                <option value="@ReviewEffort.Max">Max</option>
+            </select>
+        </div>
+        <div class="field field-narrow">
+            <label for="agent-timeout">Time limit (min)</label>
+            <input id="agent-timeout" type="number" min="1" max="180" @bind="ViewModel.TimeoutMinutes" />
+        </div>
+    </div>
+    <span class="hint">Leave model and effort on the defaults unless you know you need more. Higher effort is slower and costs more.</span>
+
+    <div class="field">
+        <label for="agent-instructions">Review guidance</label>
+        <textarea id="agent-instructions" rows="3" maxlength="4000" placeholder="Optional. For example: focus on thread safety and public API changes." @bind="ViewModel.ReviewInstructions"></textarea>
+        <span class="hint">Added to the end of every review prompt. Only you can change it; collaborators never see or edit it.</span>
+    </div>
+
+    @if (ViewModel.SupportsFallbackModel || ViewModel.SupportsBudget)
+    {
+        <div class="field-row">
+            <div class="field">
+                <label for="agent-fallback">Fallback models</label>
+                <input id="agent-fallback" type="text" placeholder="Optional, e.g. sonnet" @bind="ViewModel.FallbackModel" />
+                <span class="hint">Tried in order when the main model is busy.</span>
+            </div>
+            <div class="field field-narrow">
+                <label for="agent-budget">Spend limit (USD)</label>
+                <input id="agent-budget" type="number" min="0.01" step="0.01" placeholder="None" @bind="ViewModel.MaxBudgetUsd" />
+                <span class="hint">Per review, API keys only.</span>
+            </div>
+        </div>
+    }
+
+    @if (ViewModel.SupportsLocalModels)
+    {
+        <div class="field">
+            <label for="agent-local">Local model</label>
+            <select id="agent-local" @bind="ViewModel.LocalModelProvider">
+                <option value="">Off: use OpenAI</option>
+                @foreach (var provider in ViewModel.LocalModelProviders)
+                {
+                    <option value="@provider">@provider</option>
+                }
+            </select>
+            <span class="hint">Runs an open-source model on your own machine. Nothing leaves it, and the review sandbox can use "No network".</span>
+        </div>
+    }
+
+    <details class="disclosure">
+        <summary>Advanced</summary>
+        <div class="field">
+            <label for="agent-exe">Executable path</label>
+            <input id="agent-exe" type="text" placeholder="Found on PATH" @bind="ViewModel.ExecutablePath" />
+            <span class="hint">Only used when reviews run on this machine. In the sandbox the image's own agent runs.</span>
+        </div>
+        @if (ViewModel.AvailableOptions.Count > 0)
+        {
+            <fieldset class="option-group agent-more-options">
+                <legend>More options</legend>
+                @foreach (var option in ViewModel.AvailableOptions)
+                {
+                    <AgentExtraOptionRow Setup="ViewModel" Option="option" />
+                }
+                <span class="hint">Useful in the review sandbox. Ticking one adds it to Extra options below.</span>
+            </fieldset>
+        }
+        <div class="field">
+            <label for="agent-args">Extra options</label>
+            <input id="agent-args" type="text" placeholder="Rarely needed" @bind="ViewModel.ExtraArgumentsText" />
+            <span class="hint">Any other option from the agent's own --help, separated by spaces. Options that would give the agent write, shell or network tools, other folders, or another conversation are refused.</span>
+        </div>
+    </details>
+}

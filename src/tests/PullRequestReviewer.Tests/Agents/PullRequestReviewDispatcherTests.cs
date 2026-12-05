@@ -13,7 +13,7 @@ namespace PullRequestReviewer.Tests.Agents;
 
 /// <summary>Tests for <see cref="PullRequestReviewDispatcher"/>.</summary>
 [DebuggerDisplay("PullRequestReviewDispatcherTests")]
-public sealed class PullRequestReviewDispatcherTests : IDisposable
+public sealed partial class PullRequestReviewDispatcherTests : IDisposable
 {
     /// <summary>Allowed GitHub organisation.</summary>
     private const string AllowedOrg = "reactiveui";
@@ -112,6 +112,25 @@ public sealed class PullRequestReviewDispatcherTests : IDisposable
         await Assert.That(_cli.ContainerSpec.Environment!.ContainsKey("GH_TOKEN")).IsFalse();
         await Assert.That(_cli.RemovedContainers).Contains($"prr-agent-{run.Id}");
         await Assert.That(_cli.PostedBody!).Contains(_cli.AgentOutput);
+    }
+
+    /// <summary>Verifies a container review that is cut short still removes its container and posts nothing.</summary>
+    /// <param name="cancellationToken">Test cancellation token.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Dispatch_ContainerReviewCutShort_StillRemovesContainer(CancellationToken cancellationToken)
+    {
+        _cli.FailStep = "agent-cancel";
+        var container = AgentContainerSettings.Default with { Enabled = true, Engine = "podman" };
+        using var store = CreateStore(ReviewerSettings.Default with { Agent = AgentSettings.Default with { Container = container } });
+        using var dispatcher = CreateDispatcher(store);
+
+        var run = dispatcher.Dispatch(Target, ReviewRequester.Owner);
+        await run.Completion.WaitAsync(cancellationToken);
+
+        await Assert.That(run.Status).IsEqualTo(ReviewRunStatus.Canceled);
+        await Assert.That(_cli.RemovedContainers).Contains($"prr-agent-{run.Id}");
+        await Assert.That(_cli.PostedBody).IsNull();
     }
 
     /// <summary>Verifies a repository outside the allow list is refused and the refusal is audited.</summary>

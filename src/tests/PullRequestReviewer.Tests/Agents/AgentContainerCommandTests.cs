@@ -34,6 +34,15 @@ public sealed class AgentContainerCommandTests
     /// <summary>Process limit below the floor.</summary>
     private const int TinyProcessLimit = 4;
 
+    /// <summary>CPU limit with a fraction.</summary>
+    private const double FractionalCpus = 1.5;
+
+    /// <summary>Scratch space size.</summary>
+    private const int ScratchMegabytes = 2048;
+
+    /// <summary>Whole CPU limit.</summary>
+    private const double TwoCpus = 2;
+
     /// <summary>Gets an agent process built with container paths.</summary>
     private static ProcessSpec AgentProcess => new("claude", ["-p", "--restricted", "--", "Review it"], AgentContainerCommand.WorkspacePath);
 
@@ -119,6 +128,7 @@ public sealed class AgentContainerCommandTests
     [Test]
     [Arguments("--privileged", null, null, null)]
     [Arguments("image;rm -rf /", null, null, null)]
+    [Arguments("image!", null, null, null)]
     [Arguments("agent:dotnet", "--network=host", null, null)]
     [Arguments("agent:dotnet", null, "../escape", null)]
     [Arguments("agent:dotnet", null, "/etc:/host", null)]
@@ -138,6 +148,130 @@ public sealed class AgentContainerCommandTests
         await Assert.That(static () => AgentContainerCommand.Validate(AgentContainerSettings.Default with { MemoryMegabytes = TinyMemoryMegabytes })).Throws<ArgumentException>();
         await Assert.That(static () => AgentContainerCommand.Validate(AgentContainerSettings.Default with { MaxProcesses = TinyProcessLimit })).Throws<ArgumentException>();
     }
+
+    /// <summary>Verifies the runtime, CPU limit, scratch size and pull policy are passed when set.</summary>
+    /// <param name="policy">Pull policy.</param>
+    /// <param name="expected">Expected <c>--pull</c> value.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(ContainerPullPolicy.Missing, "missing")]
+    [Arguments(ContainerPullPolicy.Always, "always")]
+    [Arguments(ContainerPullPolicy.Never, "never")]
+    public async Task Build_IsolationAndPullOptions_AreAddedWhenSet(ContainerPullPolicy policy, string expected)
+    {
+        var settings = AgentContainerSettings.Default with { Runtime = " krun ", Cpus = FractionalCpus, TmpMegabytes = ScratchMegabytes, PullPolicy = policy };
+
+        var joined = string.Join(' ', AgentContainerCommand.Build(AgentProcess, settings, Checkout, ContainerName, HostEnvironment).Arguments);
+
+        await Assert.That(joined).Contains("--runtime krun");
+        await Assert.That(joined).Contains("--cpus 1.5");
+        await Assert.That(joined).Contains("--tmpfs /tmp:rw,nosuid,nodev,size=2048m");
+        await Assert.That(joined).Contains($"--pull {expected}");
+    }
+
+    /// <summary>Verifies default settings add no runtime, CPU or pull options, keeping the command minimal.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Build_DefaultSettings_AddNoOptionalOptions()
+    {
+        var args = AgentContainerCommand.Build(AgentProcess, AgentContainerSettings.Default, Checkout, ContainerName, HostEnvironment).Arguments;
+
+        await Assert.That(args).DoesNotContain("--runtime");
+        await Assert.That(args).DoesNotContain("--cpus");
+        await Assert.That(args).DoesNotContain("--pull");
+        await Assert.That(args).DoesNotContain("--network");
+        await Assert.That(args).Contains("/agent-home:rw,nosuid,nodev,size=256m,mode=1777");
+    }
+
+    /// <summary>Verifies an absolute sign-in folder is relabelled for SELinux, like the checkout.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Build_AbsoluteHomeFolder_IsRelabelled()
+    {
+        var settings = AgentContainerSettings.Default with { HomeVolume = "/var/lib/prr-home" };
+
+        var args = AgentContainerCommand.Build(AgentProcess, settings, Checkout, ContainerName, HostEnvironment).Arguments;
+
+        await Assert.That(args).Contains("/var/lib/prr-home:/agent-home:rw,z");
+    }
+
+    /// <summary>Verifies a relative checkout folder is refused.</summary>
+    /// <param name="checkout">Checkout folder.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("relative/repo")]
+    [Arguments("")]
+    public async Task Build_RelativeCheckout_Throws(string checkout) =>
+        await Assert.That(() => AgentContainerCommand.Build(AgentProcess, AgentContainerSettings.Default, checkout, ContainerName, HostEnvironment)).Throws<ArgumentException>();
+
+    /// <summary>Verifies CPU, scratch and pull values out of range are refused.</summary>
+    /// <param name="cpus">CPU limit.</param>
+    /// <param name="tmpMegabytes">Scratch size.</param>
+    /// <param name="policy">Pull policy number.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(double.NaN, 1024, 0)]
+    [Arguments(0.1, 1024, 0)]
+    [Arguments(1000.0, 1024, 0)]
+    [Arguments(2.0, 10, 0)]
+    [Arguments(2.0, 100_000, 0)]
+    [Arguments(2.0, 1024, 99)]
+    public async Task Validate_OutOfRangeLimits_Throw(double cpus, int tmpMegabytes, int policy)
+    {
+        var settings = AgentContainerSettings.Default with { Cpus = cpus, TmpMegabytes = tmpMegabytes, PullPolicy = (ContainerPullPolicy)policy };
+
+        await Assert.That(() => AgentContainerCommand.Validate(settings)).Throws<ArgumentException>();
+    }
+
+    /// <summary>Verifies an engine that is empty, looks like an option or spans lines is refused.</summary>
+    /// <param name="engine">Engine.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments("")]
+    [Arguments(" -it")]
+    [Arguments("docker\nrm")]
+    public async Task Validate_UnsafeEngine_Throws(string engine) =>
+        await Assert.That(() => AgentContainerCommand.Validate(AgentContainerSettings.Default with { Engine = engine })).Throws<ArgumentException>();
+
+    /// <summary>Verifies a missing image or names with characters outside the allowed set are refused.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Validate_MissingImageOrBadNames_Throw()
+    {
+        await Assert.That(static () => AgentContainerCommand.Validate(AgentContainerSettings.Default with { Image = null! })).Throws<ArgumentException>();
+        await Assert.That(static () => AgentContainerCommand.Validate(AgentContainerSettings.Default with { Network = "prr$net" })).Throws<ArgumentException>();
+        await Assert.That(static () => AgentContainerCommand.Validate(AgentContainerSettings.Default with { Runtime = "run sc" })).Throws<ArgumentException>();
+    }
+
+    /// <summary>Verifies registry, tag and digest characters are accepted in images, and dots and underscores in names.</summary>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    public async Task Validate_RegistryImageAndDottedNames_Pass()
+    {
+        var settings = AgentContainerSettings.Default with
+        {
+            Image = "registry.example.com/team_x/agent-img:tag@sha256:abc",
+            Network = "prr_agents.v2",
+            Runtime = "io.containerd.runsc.v1",
+            HomeVolume = "/var/lib/prr-home",
+            Cpus = TwoCpus,
+        };
+
+        await Assert.That(() => AgentContainerCommand.Validate(settings)).ThrowsNothing();
+    }
+
+    /// <summary>Verifies only a Windows drive letter is removed before the colon check.</summary>
+    /// <param name="path">Path.</param>
+    /// <param name="isWindows">Whether the host is Windows.</param>
+    /// <param name="expected">Expected result.</param>
+    /// <returns>A task representing the asynchronous test.</returns>
+    [Test]
+    [Arguments(@"C:\checkout", true, @"\checkout")]
+    [Arguments("C:", true, "C:")]
+    [Arguments(@"\\server\share", true, @"\\server\share")]
+    [Arguments(@"C:\checkout", false, @"C:\checkout")]
+    public async Task StripDrivePrefix_OnlyRemovesWindowsDriveLetters(string path, bool isWindows, string expected) =>
+        await Assert.That(AgentContainerCommand.StripDrivePrefix(path, isWindows)).IsEqualTo(expected);
 
     /// <summary>Verifies the clean-up command force-removes the named container.</summary>
     /// <returns>A task representing the asynchronous test.</returns>

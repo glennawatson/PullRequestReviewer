@@ -2,7 +2,9 @@
 // Glenn Watson and Contributors licenses this file to you under the MIT license.
 // See the LICENSE file in the project root for full license information.
 
+using System.Buffers;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.Execution;
 using PullRequestReviewer.GitHub;
@@ -17,6 +19,9 @@ public static class GitCheckoutHelpers
 
     /// <summary>Length of a full Git SHA-1 commit hash.</summary>
     private const int CommitShaLength = 40;
+
+    /// <summary>Characters of a lowercase commit SHA.</summary>
+    private static readonly SearchValues<char> LowerHexDigits = SearchValues.Create("0123456789abcdef");
 
     /// <summary>Folders holding coding-agent configuration (hooks, MCP servers, settings) that a pull request must not supply.</summary>
     private static readonly HashSet<string> AgentConfigFolders =
@@ -94,13 +99,9 @@ public static class GitCheckoutHelpers
             ClearReadOnlyAttributes(directoryPath);
             Directory.Delete(directoryPath, recursive: true);
         }
-        catch (IOException)
+        catch (Exception ex) when (IsDeleteFailure(ex))
         {
-            // Ignore transient lock during process teardown.
-        }
-        catch (UnauthorizedAccessException)
-        {
-            // Ignore files another process still holds open.
+            // Ignore files another process still holds open during teardown.
         }
     }
 
@@ -124,6 +125,12 @@ public static class GitCheckoutHelpers
 
         return removed;
     }
+
+    /// <summary>Checks whether <paramref name="exception"/> is a file-system failure that a best-effort delete may ignore.</summary>
+    /// <param name="exception">Exception thrown while deleting.</param>
+    /// <returns><see langword="true"/> for I/O and access failures.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal static bool IsDeleteFailure(Exception exception) => exception is IOException or UnauthorizedAccessException;
 
     /// <summary>Deletes <paramref name="entry"/> when it is agent configuration, or queues it for scanning when it is a real folder.</summary>
     /// <param name="entry">Folder entry.</param>
@@ -173,11 +180,7 @@ public static class GitCheckoutHelpers
     /// <param name="directoryPath">Folder to update.</param>
     private static void ClearReadOnlyAttributes(string directoryPath)
     {
-        if (!OperatingSystem.IsWindows())
-        {
-            return;
-        }
-
+        // Harmless on Linux and macOS, where it only restores the owner's write bit on files this tool created.
         foreach (var file in new DirectoryInfo(directoryPath).EnumerateFiles("*", SearchOption.AllDirectories))
         {
             file.Attributes &= ~FileAttributes.ReadOnly;
@@ -269,7 +272,7 @@ public static class GitCheckoutHelpers
             .RunAsync(new("git", ["rev-parse", "HEAD"], workingDirectory, environment), outputObserver: null, cancellationToken)
             .ConfigureAwait(false);
         var sha = result.StandardOutput.Trim().ToLowerInvariant();
-        if (!result.Succeeded || sha.Length != CommitShaLength || !IsHex(sha))
+        if (!result.Succeeded || sha.Length != CommitShaLength || sha.AsSpan().ContainsAnyExcept(LowerHexDigits))
         {
             throw new InvalidOperationException("Could not read the checked-out pull request commit.");
         }
@@ -308,21 +311,5 @@ public static class GitCheckoutHelpers
         }
 
         await File.WriteAllTextAsync(diffPath, result.StandardOutput, cancellationToken).ConfigureAwait(false);
-    }
-
-    /// <summary>Checks whether <paramref name="value"/> only contains hexadecimal digits.</summary>
-    /// <param name="value">Text to check.</param>
-    /// <returns><see langword="true"/> for a hex string.</returns>
-    private static bool IsHex(string value)
-    {
-        foreach (var ch in value)
-        {
-            if (!char.IsAsciiHexDigit(ch))
-            {
-                return false;
-            }
-        }
-
-        return true;
     }
 }

@@ -58,7 +58,7 @@ public sealed class CloudflareTunnelProvider : ITunnelProvider
         ArgumentNullException.ThrowIfNull(localOrigin);
         ArgumentNullException.ThrowIfNull(settings);
 
-        var binary = CliProcessHelpers.FindExecutable(explicitExecutable: null, BinaryName) ?? BinaryName;
+        var binary = CliProcessHelpers.ResolveCommand(BinaryName);
         var args = BuildArguments(localOrigin, settings);
         var configuredUri = !string.IsNullOrWhiteSpace(settings.CloudflareTunnelToken)
             ? TunnelSessionHelpers.TryParseConfiguredUri(settings.PublicBaseUrl)
