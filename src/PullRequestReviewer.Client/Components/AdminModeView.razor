@@ -1,0 +1,505 @@
+@inherits ReactiveComponentBase<AdminModeViewModel>
+
+@if (ViewModel is { } vm)
+{
+    <div class="admin-stack">
+        @if (vm.Dashboard is { } dash)
+        {
+            <section class="surface-card topology-banner">
+                <div class="topology-ports">
+                    <div class="port-box owner">
+                        <span class="port-tag">Owner Admin Interface (Never Tunneled)</span>
+                        <strong class="mono-text">@dash.OwnerLoopbackUrl</strong>
+                        <span class="muted-small">Blocks forwarded proxy &amp; tunnel headers automatically</span>
+                    </div>
+                    <div class="port-box guest @(dash.Tunnel.State == TunnelRunState.Active ? "active" : string.Empty)">
+                        <span class="port-tag">Guest Tunnel Target Port</span>
+                        <strong class="mono-text">@dash.GuestLoopbackUrl</strong>
+                        <span class="muted-small">
+                            @(dash.Tunnel.State == TunnelRunState.Active
+                                ? $"Active via {dash.Tunnel.ActiveProvider}: {dash.Tunnel.PublicUrl ?? "external forwarder"}"
+                                : "Closed - no external tunnel active")
+                        </span>
+                    </div>
+                </div>
+                <div class="topology-actions">
+                    <button type="button" class="secondary-btn" disabled="@vm.IsBusy" @onclick="RefreshDashboardAsync">
+                        Refresh Status
+                    </button>
+                    <button type="button" class="danger-btn" disabled="@vm.IsBusy" @onclick="LockdownAsync">
+                        Emergency Lockdown
+                    </button>
+                </div>
+            </section>
+        }
+
+        <div class="admin-subnav" role="tablist" aria-label="Admin Mode sections">
+            <button type="button"
+                    class="sub-tab @(vm.ActiveSection == AdminSectionTab.SharingAndTunnels ? "active" : string.Empty)"
+                    @onclick="() => vm.ActiveSection = AdminSectionTab.SharingAndTunnels">
+                Tunnels &amp; Invitations
+            </button>
+            <button type="button"
+                    class="sub-tab @(vm.ActiveSection == AdminSectionTab.RepositoriesAndPaths ? "active" : string.Empty)"
+                    @onclick="() => vm.ActiveSection = AdminSectionTab.RepositoriesAndPaths">
+                Allowed Repos &amp; Local Paths
+            </button>
+            <button type="button"
+                    class="sub-tab @(vm.ActiveSection == AdminSectionTab.TokensOAuthAndAgent ? "active" : string.Empty)"
+                    @onclick="() => vm.ActiveSection = AdminSectionTab.TokensOAuthAndAgent">
+                Provider Tokens, OAuth &amp; AI Agent
+            </button>
+            <button type="button"
+                    class="sub-tab @(vm.ActiveSection == AdminSectionTab.AuditLog ? "active" : string.Empty)"
+                    @onclick="() => vm.ActiveSection = AdminSectionTab.AuditLog">
+                Security Audit Log (@(vm.Dashboard?.AuditEntries.Count ?? 0))
+            </button>
+        </div>
+
+        @if (vm.ActiveSection == AdminSectionTab.SharingAndTunnels && vm.Dashboard is { } tunnelDash)
+        {
+            <div class="admin-two-col">
+                <section class="surface-card">
+                    <div class="card-eyebrow">One-Click Share Service</div>
+                    <h3>Open Tunnel &amp; Mint Expiring Invite</h3>
+                    <p class="muted-copy">
+                        Exposes only the dedicated guest loopback port (<code>@tunnelDash.GuestLoopbackUrl</code>) and generates a
+                        single-use <code>#invite=prr_...</code> fragment link.
+                    </p>
+
+                    <div class="form-grid-two">
+                        <div class="field-group">
+                            <label>Tunnel Provider (Windows &amp; Linux)</label>
+                            <select @bind="vm.ShareProvider">
+                                @foreach (var kind in Enum.GetValues<TunnelProviderKind>())
+                                {
+                                    <option value="@kind">@FormatProviderName(kind)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Guest Label</label>
+                            <input type="text" placeholder="teammate-alice or ci-bot" @bind="vm.ShareGuestLabel" />
+                        </div>
+                        <div class="field-group">
+                            <label>Optional Repository Scope Lock</label>
+                            <input type="text" class="mono-input" placeholder="owner/repo (blank = all allowed)" @bind="vm.ShareScopedRepository" />
+                        </div>
+                        <div class="field-group">
+                            <label>External Public URL (Manual Mode)</label>
+                            <input type="text" class="mono-input" placeholder="https://your-name.ngrok-free.dev" @bind="vm.SharePublicBaseUrl" />
+                        </div>
+                        <div class="field-group">
+                            <label>Invite Expiry (Minutes)</label>
+                            <input type="number" min="1" max="1440" @bind="vm.ShareInviteMinutes" />
+                        </div>
+                        <div class="field-group">
+                            <label>Max Redemptions</label>
+                            <input type="number" min="1" max="100" @bind="vm.ShareMaxUses" />
+                        </div>
+                        <div class="field-group">
+                            <label>Auto-Close Tunnel (Minutes)</label>
+                            <input type="number" min="1" max="1440" @bind="vm.ShareAutoCloseMinutes" />
+                        </div>
+                    </div>
+
+                    <div class="button-cluster">
+                        <button type="button" class="primary-btn" disabled="@vm.IsBusy" @onclick="ShareServiceAsync">
+                            Start Sharing &amp; Generate Invite Link
+                        </button>
+                        <button type="button" class="secondary-btn" disabled="@vm.IsBusy" @onclick="OpenTunnelOnlyAsync">
+                            Open Tunnel Only
+                        </button>
+                        @if (tunnelDash.Tunnel.State == TunnelRunState.Active)
+                        {
+                            <button type="button" class="ghost-btn danger-hover" disabled="@vm.IsBusy" @onclick="CloseTunnelAsync">
+                                Stop Tunnel
+                            </button>
+                        }
+                    </div>
+
+                    @if (vm.LatestShareResult is { } minted)
+                    {
+                        <div class="minted-result-box">
+                            <div class="card-eyebrow">One-Time Credentials Minted (Copy Now)</div>
+                            <div class="field-group">
+                                <label>Browser Share URL (Fragment Protected)</label>
+                                <input type="text" readonly class="mono-input select-all" value="@minted.ShareableFragmentUrl" />
+                            </div>
+                            <div class="field-group">
+                                <label>Agentic / CLI Bearer Token</label>
+                                <input type="text" readonly class="mono-input select-all" value="@minted.RawInviteToken" />
+                            </div>
+                        </div>
+                    }
+                </section>
+
+                <section class="surface-card">
+                    <div class="card-eyebrow">Host Environment Probe</div>
+                    <h3>Cross-Platform Tunnel Providers</h3>
+                    <div class="provider-list">
+                        @foreach (var prov in tunnelDash.Providers)
+                        {
+                            <div class="provider-item @(prov.IsAvailable ? "ready" : "missing")">
+                                <div class="provider-item-top">
+                                    <strong>@prov.DisplayName</strong>
+                                    <div class="inline-badges">
+                                        <span class="badge @(prov.IsAvailable ? "ok" : "muted")">
+                                            @(prov.IsAvailable ? "Available" : "CLI Not Found")
+                                        </span>
+                                        <span class="badge muted">
+                                            @(prov.SupportsServerSentEvents ? "SSE + Poll" : "Poll Feed")
+                                        </span>
+                                    </div>
+                                </div>
+                                <div class="muted-small">@prov.SetupHint</div>
+                                @if (!string.IsNullOrWhiteSpace(prov.ResolvedDetail))
+                                {
+                                    <div class="mono-subtle">@prov.ResolvedDetail</div>
+                                }
+                            </div>
+                        }
+                    </div>
+                </section>
+            </div>
+
+            <section class="surface-card">
+                <h3>Issued Guest Invitations (@tunnelDash.Invites.Count)</h3>
+                @if (tunnelDash.Invites.Count == 0)
+                {
+                    <p class="muted-copy">No guest invitations have been minted in this session.</p>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="studio-table">
+                            <thead>
+                                <tr>
+                                    <th>Label</th>
+                                    <th>Scope</th>
+                                    <th>Uses</th>
+                                    <th>Expires</th>
+                                    <th>State</th>
+                                    <th></th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var inv in tunnelDash.Invites)
+                                {
+                                    <InviteRowItem Invite="@inv" OnRevoke="RevokeInviteAsync" />
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+        else if (vm.ActiveSection == AdminSectionTab.RepositoriesAndPaths)
+        {
+            <div class="admin-two-col">
+                <section class="surface-card">
+                    <div class="card-eyebrow">GitHub Allow-List Policy</div>
+                    <h3>Allowed Organisations &amp; Personal Accounts</h3>
+                    <p class="muted-copy">
+                        Only repositories owned by these GitHub organisations or personal accounts can be indexed or reviewed.
+                    </p>
+
+                    <div class="field-group">
+                        <label>Allowed GitHub Organisations</label>
+                        <div class="chip-editor">
+                            @foreach (var org in vm.EditableOptions.AllowedOrganisations)
+                            {
+                                <RemovableChipItem Text="@org" KindClass="org" OnRemove="vm.RemoveOrganisation" />
+                            }
+                        </div>
+                        <div class="inline-pair">
+                            <input type="text" placeholder="e.g. reactiveui" @bind="vm.NewOrganisationInput" />
+                            <button type="button" class="secondary-btn" @onclick="vm.AddOrganisation">Add Org</button>
+                        </div>
+                    </div>
+
+                    <div class="field-group">
+                        <label>Allowed Personal GitHub Accounts</label>
+                        <div class="chip-editor">
+                            @foreach (var owner in vm.EditableOptions.AllowedPersonalOwners)
+                            {
+                                <RemovableChipItem Text="@owner" KindClass="user" OnRemove="vm.RemovePersonalOwner" />
+                            }
+                        </div>
+                        <div class="inline-pair">
+                            <input type="text" placeholder="e.g. glennawatson" @bind="vm.NewPersonalOwnerInput" />
+                            <button type="button" class="secondary-btn" @onclick="vm.AddPersonalOwner">Add Account</button>
+                        </div>
+                    </div>
+                </section>
+
+                <section class="surface-card">
+                    <div class="card-eyebrow">Local Disk Discovery</div>
+                    <h3>Local Repository Locations</h3>
+                    <p class="muted-copy">
+                        Map an entire owner root folder (e.g. <code>glennawatson</code> → <code>/home/you/source/glennawatson</code> or <code>C:\src\glennawatson</code>)
+                        or a specific <code>owner/repo</code> checkout directory.
+                    </p>
+
+                    @if (vm.EditableOptions.LocalRepositoryLocations.Count > 0)
+                    {
+                        <div class="mapping-list">
+                            @foreach (var map in vm.EditableOptions.LocalRepositoryLocations)
+                            {
+                                <LocalMappingRowItem Mapping="@map" OnRemove="vm.RemoveLocalMapping" />
+                            }
+                        </div>
+                    }
+
+                    <div class="form-grid-two">
+                        <div class="field-group">
+                            <label>Owner or owner/repo</label>
+                            <input type="text" class="mono-input" placeholder="glennawatson or reactiveui/refit" @bind="vm.NewMappingTarget" />
+                        </div>
+                        <div class="field-group">
+                            <label>Local Checkout / Parent Folder Path</label>
+                            <input type="text" class="mono-input" placeholder="/home/user/source/glennawatson" @bind="vm.NewMappingLocalPath" />
+                        </div>
+                    </div>
+                    <button type="button" class="secondary-btn" @onclick="vm.AddLocalMapping">
+                        Add Local Mapping
+                    </button>
+                </section>
+            </div>
+
+            <div class="save-bar surface-card">
+                <span class="mono-subtle">Persisted to: @(vm.Dashboard?.SettingsFilePath ?? "owner-settings.json") (chmod 0600)</span>
+                <button type="button" class="primary-btn owner-btn" disabled="@vm.IsBusy" @onclick="SaveSettingsAsync">
+                    Save &amp; Hot-Reload Repository Settings
+                </button>
+            </div>
+        }
+        else if (vm.ActiveSection == AdminSectionTab.TokensOAuthAndAgent)
+        {
+            <div class="admin-two-col">
+                <section class="surface-card">
+                    <div class="card-eyebrow">Provider Authorisation &amp; Guest Identity</div>
+                    <h3>Tunnel Provider Options &amp; GitHub OAuth</h3>
+
+                    <div class="form-grid-two">
+                        <div class="field-group">
+                            <label>Default Tunnel Provider</label>
+                            <select value="@vm.EditableOptions.Tunnel.DefaultProvider" @onchange="OnDefaultTunnelChanged">
+                                @foreach (var kind in Enum.GetValues<TunnelProviderKind>())
+                                {
+                                    <option value="@kind">@FormatProviderName(kind)</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Guest Authentication Policy</label>
+                            <select value="@vm.EditableOptions.GitHubOAuth.GuestMode" @onchange="OnGuestAuthModeChanged">
+                                @foreach (var mode in Enum.GetValues<GuestAuthMode>())
+                                {
+                                    <option value="@mode">@mode</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>ngrok Permanent Domain</label>
+                            <input type="text" class="mono-input" placeholder="your-name.ngrok-free.dev"
+                                   value="@vm.EditableOptions.Tunnel.NgrokDomain"
+                                   @onchange="e => UpdateTunnel(vm.EditableOptions.Tunnel with { NgrokDomain = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>ngrok Edge OAuth Provider</label>
+                            <input type="text" class="mono-input" placeholder="github, google or microsoft"
+                                   value="@vm.EditableOptions.Tunnel.NgrokOAuthProvider"
+                                   @onchange="e => UpdateTunnel(vm.EditableOptions.Tunnel with { NgrokOAuthProvider = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>Named Cloudflare or Dev Tunnel ID</label>
+                            <input type="text" class="mono-input" placeholder="blank = Quick Tunnel"
+                                   value="@vm.EditableOptions.Tunnel.NamedTunnel"
+                                   @onchange="e => UpdateTunnel(vm.EditableOptions.Tunnel with { NamedTunnel = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>Tunnel Allowed Emails (Cloudflare / ngrok)</label>
+                            <input type="text" class="mono-input" placeholder="alice@example.com, bob@example.com"
+                                   @bind="vm.CloudflareAllowedEmailsText" />
+                        </div>
+                        <div class="field-group">
+                            <label>Microsoft Dev Tunnel Access Mode</label>
+                            <select value="@vm.EditableOptions.Tunnel.DevTunnelAccess" @onchange="OnDevTunnelAccessChanged">
+                                @foreach (var access in Enum.GetValues<DevTunnelAccessMode>())
+                                {
+                                    <option value="@access">@access</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Dev Tunnel Organisation</label>
+                            <input type="text" class="mono-input" placeholder="Optional GitHub/Microsoft org"
+                                   value="@vm.EditableOptions.Tunnel.DevTunnelOrganisation"
+                                   @onchange="e => UpdateTunnel(vm.EditableOptions.Tunnel with { DevTunnelOrganisation = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>Managed Relay WebSocket Endpoint</label>
+                            <input type="text" class="mono-input" placeholder="wss://relay.example.com/connect"
+                                   value="@vm.EditableOptions.Tunnel.ManagedRelayEndpoint"
+                                   @onchange="e => UpdateTunnel(vm.EditableOptions.Tunnel with { ManagedRelayEndpoint = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>Managed Relay Bearer Token</label>
+                            <input type="password" class="mono-input" placeholder="Relay token"
+                                   value="@vm.EditableOptions.Tunnel.ManagedRelayToken"
+                                   @onchange="e => UpdateTunnel(vm.EditableOptions.Tunnel with { ManagedRelayToken = EmptyToNull(e.Value) })" />
+                        </div>
+                    </div>
+
+                    <div class="divider-label">Application-Level GitHub OAuth &amp; Host Token</div>
+                    <div class="form-grid-two">
+                        <div class="field-group">
+                            <label>GitHub OAuth Client ID</label>
+                            <input type="text" class="mono-input"
+                                   value="@vm.EditableOptions.GitHubOAuth.ClientId"
+                                   @onchange="e => UpdateOAuth(vm.EditableOptions.GitHubOAuth with { ClientId = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>GitHub OAuth Client Secret</label>
+                            <input type="password" class="mono-input"
+                                   value="@vm.EditableOptions.GitHubOAuth.ClientSecret"
+                                   @onchange="e => UpdateOAuth(vm.EditableOptions.GitHubOAuth with { ClientSecret = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>Allowed Guest GitHub Logins (CSV)</label>
+                            <input type="text" class="mono-input" placeholder="teammate1, teammate2"
+                                   @bind="vm.OAuthAllowedLoginsText" />
+                        </div>
+                        <div class="field-group">
+                            <label>Host GitHub Token Override (blank = gh auth token)</label>
+                            <input type="password" class="mono-input" placeholder="Uses gh CLI auth by default"
+                                   value="@vm.EditableOptions.GitHubToken"
+                                   @onchange="e => vm.EditableOptions = vm.EditableOptions with { GitHubToken = EmptyToNull(e.Value) }" />
+                        </div>
+                    </div>
+                </section>
+
+                <section class="surface-card">
+                    <div class="card-eyebrow">AI Review CLI &amp; Workspace Sandbox</div>
+                    <h3>Review Runner &amp; Credential Passthrough</h3>
+
+                    <div class="form-grid-two">
+                        <div class="field-group">
+                            <label>AI CLI Agent</label>
+                            <select value="@vm.EditableOptions.Agent.Kind" @onchange="OnAgentKindChanged">
+                                @foreach (var agent in Enum.GetValues<AgentKind>())
+                                {
+                                    <option value="@agent">@agent</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="field-group">
+                            <label>Model Override (Optional)</label>
+                            <input type="text" class="mono-input" placeholder="Agent default model"
+                                   value="@vm.EditableOptions.Agent.Model"
+                                   @onchange="e => UpdateAgent(vm.EditableOptions.Agent with { Model = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>Custom Agent Executable (Optional)</label>
+                            <input type="text" class="mono-input" placeholder="claude, codex or agy"
+                                   value="@vm.EditableOptions.Agent.ExecutablePath"
+                                   @onchange="e => UpdateAgent(vm.EditableOptions.Agent with { ExecutablePath = EmptyToNull(e.Value) })" />
+                        </div>
+                        <div class="field-group">
+                            <label>Scratch Root Directory</label>
+                            <input type="text" class="mono-input" placeholder="System temp 0700 folder by default"
+                                   value="@vm.EditableOptions.ScratchRootDirectory"
+                                   @onchange="e => vm.EditableOptions = vm.EditableOptions with { ScratchRootDirectory = EmptyToNull(e.Value) }" />
+                        </div>
+                    </div>
+
+                    <div class="toggle-stack">
+                        <label class="toggle-row">
+                            <input type="checkbox"
+                                   checked="@vm.EditableOptions.AutoPublishVerifiedReviews"
+                                   @onchange="e => vm.EditableOptions = vm.EditableOptions with { AutoPublishVerifiedReviews = e.Value is true }" />
+                            <span>
+                                <strong>Auto-publish verified reviews to GitHub</strong>
+                                <small>When unchecked, verified reviews pause in <em>Awaiting Approval</em> until the PC owner approves.</small>
+                            </span>
+                        </label>
+
+                        <label class="toggle-row">
+                            <input type="checkbox"
+                                   checked="@vm.EditableOptions.Agent.Sandbox.EnableWorkspaceSandbox"
+                                   @onchange="e => UpdateSandbox(vm.EditableOptions.Agent.Sandbox with { EnableWorkspaceSandbox = e.Value is true })" />
+                            <span>
+                                <strong>Enforce workspace-scoped agent sandbox</strong>
+                                <small>Restricts filesystem writes to the isolated scratch workspace while permitting dependency inspection.</small>
+                            </span>
+                        </label>
+
+                        <label class="toggle-row">
+                            <input type="checkbox"
+                                   checked="@vm.EditableOptions.Agent.Sandbox.PassthroughGitHubCredentials"
+                                   @onchange="e => UpdateSandbox(vm.EditableOptions.Agent.Sandbox with { PassthroughGitHubCredentials = e.Value is true })" />
+                            <span>
+                                <strong>Pass host <code>gh</code> CLI credentials into agent sandbox</strong>
+                                <small>Forwards <code>GH_TOKEN</code> and <code>GH_CONFIG_DIR</code> so private repos and review publishing never hang on keyring prompts.</small>
+                            </span>
+                        </label>
+
+                        <label class="toggle-row">
+                            <input type="checkbox"
+                                   checked="@vm.EditableOptions.Agent.Sandbox.PassthroughGitUserIdentity"
+                                   @onchange="e => UpdateSandbox(vm.EditableOptions.Agent.Sandbox with { PassthroughGitUserIdentity = e.Value is true })" />
+                            <span>
+                                <strong>Pass host Git author/committer identity</strong>
+                                <small>Propagates your configured Git name and email into the review subprocess.</small>
+                            </span>
+                        </label>
+                    </div>
+                </section>
+            </div>
+
+            <div class="save-bar surface-card">
+                <span class="mono-subtle">Settings file: @(vm.Dashboard?.SettingsFilePath ?? "owner-settings.json")</span>
+                <button type="button" class="primary-btn owner-btn" disabled="@vm.IsBusy" @onclick="SaveSettingsAsync">
+                    Save &amp; Hot-Reload All Settings
+                </button>
+            </div>
+        }
+        else if (vm.ActiveSection == AdminSectionTab.AuditLog && vm.Dashboard is { } auditDash)
+        {
+            <section class="surface-card">
+                <h3>Security &amp; Administrative Audit Log</h3>
+                @if (auditDash.AuditEntries.Count == 0)
+                {
+                    <p class="muted-copy">No audit events recorded yet.</p>
+                }
+                else
+                {
+                    <div class="table-scroll">
+                        <table class="studio-table">
+                            <thead>
+                                <tr>
+                                    <th>Timestamp</th>
+                                    <th>Actor</th>
+                                    <th>Category</th>
+                                    <th>Detail</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var entry in auditDash.AuditEntries)
+                                {
+                                    <tr>
+                                        <td class="mono-subtle">@entry.Timestamp.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture)</td>
+                                        <td class="mono-text">@entry.Actor</td>
+                                        <td><span class="badge muted">@entry.Category</span></td>
+                                        <td>@entry.Summary</td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                }
+            </section>
+        }
+    </div>
+}

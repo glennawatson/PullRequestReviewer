@@ -1,0 +1,32 @@
+@if (Repository is { } repo)
+{
+    <button type="button"
+            class="repo-tile @(IsSelected ? "selected" : string.Empty) @(IsHighlighted ? "highlighted" : string.Empty)"
+            @onclick="HandleSelectAsync">
+        <div class="repo-tile-top">
+            <span class="source-tag @(repo.SourceKind == RepositorySourceKind.Organisation ? "org" : "user")">
+                @(repo.SourceKind == RepositorySourceKind.Organisation ? "ORG" : "USER")
+            </span>
+            <span class="repo-fullname">@repo.FullName</span>
+            @if (!string.IsNullOrWhiteSpace(repo.LocalCheckoutPath))
+            {
+                <span class="local-badge" title="@repo.LocalCheckoutPath">Local Disk</span>
+            }
+            @if (repo.IsPrivate)
+            {
+                <span class="private-badge">Private</span>
+            }
+        </div>
+        @if (!string.IsNullOrWhiteSpace(repo.Description))
+        {
+            <p class="repo-desc">@repo.Description</p>
+        }
+        <div class="repo-meta-foot">
+            <span>Branch: @repo.DefaultBranch</span>
+            @if (!string.IsNullOrWhiteSpace(repo.LocalCheckoutPath))
+            {
+                <span class="mono-subtle">@repo.LocalCheckoutPath</span>
+            }
+        </div>
+    </button>
+}

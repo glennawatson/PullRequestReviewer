@@ -1,0 +1,9 @@
+<button type="button"
+        class="filter-pill @KindClass @(IsActive ? "active" : string.Empty)"
+        @onclick="HandleClickAsync">
+    @if (!string.IsNullOrWhiteSpace(KindBadge))
+    {
+        <span class="pill-kind">@KindBadge</span>
+    }
+    @DisplayText
+</button>

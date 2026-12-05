@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <RootNamespace>PullRequestReviewer.Web.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
+    <ProjectReference Include="..\..\PullRequestReviewer.Client\PullRequestReviewer.Client.csproj" />
+    <ProjectReference Include="..\..\PullRequestReviewer.Web\PullRequestReviewer.Web.csproj" />
+  </ItemGroup>
+</Project>

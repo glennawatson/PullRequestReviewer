@@ -1,0 +1,24 @@
+{
+    "platform": {
+        "execution": {
+            "parallel": true
+        }
+    },
+    "codeCoverage": {
+        "Configuration": {
+            "Format": "cobertura",
+            "CodeCoverage": {
+                "SkipAutoProperties": true,
+                "ModulePaths": {
+                    "Include": [
+                        "PullRequestReviewer.*"
+                    ],
+                    "Exclude": [
+                        ".*Tests\\.dll$",
+                        ".*TestRunner.*"
+                    ]
+                }
+            }
+        }
+    }
+}

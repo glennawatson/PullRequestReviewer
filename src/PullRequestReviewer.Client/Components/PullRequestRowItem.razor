@@ -1,0 +1,26 @@
+@if (PullRequest is { } pr)
+{
+    <div class="pr-row">
+        <div class="pr-row-main">
+            <div class="pr-title-line">
+                <span class="pr-number">#@pr.Number</span>
+                <span class="pr-title">@pr.Title</span>
+                @if (pr.IsDraft)
+                {
+                    <span class="badge muted">Draft</span>
+                }
+            </div>
+            <div class="pr-subline">
+                <span>by <strong>@@@pr.User.Login</strong></span>
+                <span class="branch-chip">@pr.Head.Ref → @pr.Base.Ref</span>
+                @if (pr.UpdatedAt is { } updatedAt)
+                {
+                    <span>Updated @updatedAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)</span>
+                }
+            </div>
+        </div>
+        <button type="button" class="primary-btn" disabled="@Disabled" @onclick="HandleTriggerAsync">
+            Run Verified Review
+        </button>
+    </div>
+}

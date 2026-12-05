@@ -1,0 +1,22 @@
+@if (Job is { } job)
+{
+    <button type="button"
+            class="job-card @(IsSelected ? "selected" : string.Empty)"
+            @onclick="HandleInspectAsync">
+        <div class="job-card-top">
+            <span class="mono-strong">@job.Owner/@job.Repository#@job.PullNumber</span>
+            <span class="stage-pill @StageClass">@StageLabel</span>
+        </div>
+        @if (!string.IsNullOrWhiteSpace(job.PullRequestTitle))
+        {
+            <div class="job-card-title">@job.PullRequestTitle</div>
+        }
+        <div class="job-card-foot">
+            <span>@job.TriggeredBy</span>
+            @if (!string.IsNullOrWhiteSpace(VerdictLabel))
+            {
+                <span class="verdict-tag @VerdictClass">@VerdictLabel</span>
+            }
+        </div>
+    </button>
+}

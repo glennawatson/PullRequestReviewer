@@ -1,0 +1,22 @@
+@if (Invite is { } inv)
+{
+    <tr>
+        <td><strong>@inv.Label</strong> <span class="mono-subtle">(@inv.InviteId)</span></td>
+        <td class="mono-text">@(inv.ScopedRepository ?? "All allowed repos")</td>
+        <td>@inv.UsesCount / @inv.MaxUses</td>
+        <td>@inv.ExpiresAt.ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)</td>
+        <td>
+            <span class="badge @(inv.IsRevoked ? "fail" : "ok")">
+                @(inv.IsRevoked ? "Revoked" : "Active")
+            </span>
+        </td>
+        <td>
+            @if (!inv.IsRevoked)
+            {
+                <button type="button" class="ghost-btn danger-hover" @onclick="HandleRevokeAsync">
+                    Revoke
+                </button>
+            }
+        </td>
+    </tr>
+}

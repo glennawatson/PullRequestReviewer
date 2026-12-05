@@ -1,0 +1,65 @@
+@inherits ReactiveComponentBase<StudioViewModel>
+
+@if (ViewModel is { } vm)
+{
+    <div class="workspace-stack">
+        <section class="surface-card">
+            <div class="card-eyebrow">Headless &amp; Programmatic Integration</div>
+            <h2>Agentic API &amp; Typed C# Refit Client</h2>
+            <p class="muted-copy">
+                External coding agents, CI jobs and CLI tools can discover allowed repositories, trigger verified reviews and
+                receive structured dependency + diff verification metadata without opening a browser.
+            </p>
+
+            @if (vm.Manifest is { } doc)
+            {
+                <div class="manifest-summary-bar">
+                    <span class="badge ok">Role: @doc.CallerRole (@doc.CallerLabel)</span>
+                    <span class="badge muted">Active CLI Agent: @doc.AgentBackend</span>
+                    <span class="badge muted">Auto-Publish: @(doc.AutoPublishVerifiedReviews ? "Enabled" : "Owner Approval Gate")</span>
+                    <span class="badge muted">SSE Streaming: @(doc.SupportsServerSentEvents ? "Supported" : "Use /feed Polling")</span>
+                </div>
+
+                <div class="table-scroll">
+                    <table class="studio-table">
+                        <thead>
+                            <tr>
+                                <th>Method</th>
+                                <th>Route</th>
+                                <th>Request</th>
+                                <th>Response</th>
+                                <th>Summary</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var ep in doc.Endpoints)
+                            {
+                                <tr>
+                                    <td><span class="method-badge @ep.Method.ToLowerInvariant()">@ep.Method</span></td>
+                                    <td class="mono-text">@ep.Path</td>
+                                    <td class="mono-subtle">@(ep.RequestShape ?? "None")</td>
+                                    <td class="mono-subtle">@ep.ResponseShape</td>
+                                    <td>@ep.Summary</td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+
+        <div class="admin-two-col">
+            <section class="surface-card">
+                <div class="card-eyebrow">NuGet Library Consumer</div>
+                <h3>C# Typed Refit Client</h3>
+                <pre class="code-snippet">@BuildCSharpSnippet(vm.HostBaseUrl)</pre>
+            </section>
+
+            <section class="surface-card">
+                <div class="card-eyebrow">CLI / Agent One-Shot Call</div>
+                <h3>Synchronous Agentic Review Endpoint</h3>
+                <pre class="code-snippet">@BuildCurlSnippet(vm.HostBaseUrl)</pre>
+            </section>
+        </div>
+    </div>
+}

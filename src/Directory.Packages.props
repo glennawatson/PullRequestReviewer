@@ -1,0 +1,59 @@
+<Project>
+  <PropertyGroup Label="Central Package Management">
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+
+  <PropertyGroup Label="Shared Version Variables">
+    <TUnitVersion>1.90.3</TUnitVersion>
+    <!-- StyleSharp.Analyzers, PerformanceSharp.Analyzers and SecuritySharp.Analyzers ship from the
+         same release pipeline and always share a version. -->
+    <RoslynCommonAnalyzersVersion>5.3.0</RoslynCommonAnalyzersVersion>
+    <RefitVersion>17.1.0</RefitVersion>
+  </PropertyGroup>
+
+  <ItemGroup Label="Reactive and HTTP">
+    <PackageVersion Include="ReactiveUI" Version="28.1.0" />
+    <PackageVersion Include="ReactiveUI.Blazor" Version="28.1.0" />
+    <PackageVersion Include="ReactiveUI.Primitives" Version="10.4.0" />
+    <PackageVersion Include="ReactiveUI.Primitives.Blazor" Version="10.4.0" />
+    <PackageVersion Include="Refit" Version="$(RefitVersion)" />
+    <PackageVersion Include="Refit.HttpClientFactory" Version="$(RefitVersion)" />
+  </ItemGroup>
+
+  <ItemGroup Label="Testing">
+    <PackageVersion Include="TUnit" Version="$(TUnitVersion)" />
+    <PackageVersion Include="Microsoft.Testing.Extensions.CodeCoverage" Version="18.12.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Packaging tools">
+    <PackageVersion Include="MinVer" Version="8.0.0" />
+  </ItemGroup>
+
+  <ItemGroup Label="Analyzers">
+    <PackageVersion Include="StyleSharp.Analyzers" Version="$(RoslynCommonAnalyzersVersion)" />
+    <PackageVersion Include="PerformanceSharp.Analyzers" Version="$(RoslynCommonAnalyzersVersion)" />
+    <PackageVersion Include="SecuritySharp.Analyzers" Version="$(RoslynCommonAnalyzersVersion)" />
+  </ItemGroup>
+
+  <Choose>
+    <When Condition="'$(TargetFramework)' != '' And $([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))">
+      <ItemGroup>
+        <PackageVersion Include="Microsoft.AspNetCore.Components" Version="11.0.0" />
+        <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="11.0.0" />
+        <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="11.0.0" />
+        <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="11.0.0" />
+        <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.0" />
+      </ItemGroup>
+    </When>
+    <Otherwise>
+      <ItemGroup>
+        <PackageVersion Include="Microsoft.AspNetCore.Components" Version="10.0.15" />
+        <PackageVersion Include="Microsoft.AspNetCore.Components.Web" Version="10.0.15" />
+        <PackageVersion Include="Microsoft.AspNetCore.Components.WebAssembly" Version="10.0.15" />
+        <PackageVersion Include="Microsoft.AspNetCore.TestHost" Version="10.0.15" />
+        <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.15" />
+      </ItemGroup>
+    </Otherwise>
+  </Choose>
+</Project>

@@ -1,0 +1,136 @@
+@inherits ReactiveInjectableComponentBase<StudioViewModel>
+
+@if (ViewModel is { } vm)
+{
+    <div class="studio-root" data-theme="@(vm.IsDarkTheme ? "dark" : "light")">
+        <header class="studio-topbar">
+            <div class="brand-cluster">
+                <div class="brand-glyph" aria-hidden="true">
+                    <img class="brand-logo-img" src="icon-192.png" alt="" width="28" height="28" />
+                </div>
+                <div class="brand-copy">
+                    <span class="brand-title">PullRequestReviewer</span>
+                    <span class="brand-subtitle">Verified AI Code Review Studio</span>
+                </div>
+            </div>
+
+            @if (vm.IsAuthenticated)
+            {
+                <nav class="studio-nav" aria-label="Primary sections">
+                    <button type="button"
+                            class="nav-tab @(vm.ActiveTab == StudioTab.ReviewStudio ? "active" : string.Empty)"
+                            @onclick="() => SelectTabAsync(StudioTab.ReviewStudio)">
+                        Review Studio
+                        @if (vm.Reviews.RecentJobs.Count > 0)
+                        {
+                            <span class="nav-count">@vm.Reviews.RecentJobs.Count</span>
+                        }
+                    </button>
+
+                    @if (vm.IsOwner)
+                    {
+                        <button type="button"
+                                class="nav-tab @(vm.ActiveTab == StudioTab.AdminMode ? "active" : string.Empty)"
+                                @onclick="() => SelectTabAsync(StudioTab.AdminMode)">
+                            <span class="status-dot @(vm.AuthStatus?.RemoteAccessEnabled == true ? "live" : "local")"></span>
+                            Admin Mode
+                        </button>
+                    }
+
+                    <button type="button"
+                            class="nav-tab @(vm.ActiveTab == StudioTab.AgenticApi ? "active" : string.Empty)"
+                            @onclick="() => SelectTabAsync(StudioTab.AgenticApi)">
+                        Agentic API
+                    </button>
+                </nav>
+            }
+
+            <div class="session-cluster">
+                @if (vm.AuthStatus is { } status)
+                {
+                    <span class="posture-pill @(status.RemoteAccessEnabled ? "shared" : "isolated")">
+                        @(status.RemoteAccessEnabled ? "Guest Sharing Open" : "Local Loopback Only")
+                    </span>
+
+                    @if (vm.IsAuthenticated)
+                    {
+                        <span class="role-badge @(vm.IsOwner ? "owner" : "guest")">
+                            @(vm.IsOwner ? "PC Owner" : $"Guest · {status.Label}")
+                        </span>
+                        @if (!string.IsNullOrWhiteSpace(status.ScopedRepository))
+                        {
+                            <span class="scope-chip" title="Scoped repository">@status.ScopedRepository</span>
+                        }
+                    }
+                }
+
+                <button type="button" class="ghost-btn" title="Switch colour theme" @onclick="vm.ToggleTheme">
+                    @(vm.IsDarkTheme ? "Light" : "Dark")
+                </button>
+
+                @if (vm.IsAuthenticated)
+                {
+                    <button type="button" class="ghost-btn danger-hover" @onclick="LogoutAsync">
+                        Sign Out
+                    </button>
+                }
+            </div>
+        </header>
+
+        @if (!string.IsNullOrWhiteSpace(vm.StatusBanner))
+        {
+            <div class="studio-banner @(vm.IsErrorBanner ? "error" : "info")" role="status">
+                <span>@vm.StatusBanner</span>
+                <button type="button" class="banner-close" aria-label="Dismiss notification" @onclick="vm.ClearBanner">Dismiss</button>
+            </div>
+        }
+
+        <main class="studio-main">
+            @if (vm.IsInitializing)
+            {
+                <section class="initializing-card">
+                    <div class="pulse-ring"></div>
+                    <h2>Connecting to PullRequestReviewer</h2>
+                    <p>Checking loopback isolation, session credentials and indexed repositories...</p>
+                </section>
+            }
+            else if (!vm.IsAuthenticated)
+            {
+                <AuthGateView ViewModel="vm" />
+            }
+            else if (vm.ActiveTab == StudioTab.AdminMode && vm.IsOwner)
+            {
+                <AdminModeView ViewModel="vm.Admin" />
+            }
+            else if (vm.ActiveTab == StudioTab.AgenticApi)
+            {
+                <AgentApiView ViewModel="vm" />
+            }
+            else
+            {
+                <ReviewWorkspaceView ViewModel="vm.Reviews" AuthStatus="vm.AuthStatus" IsOwner="vm.IsOwner" />
+            }
+        </main>
+
+        <footer class="studio-statusbar" aria-label="Service status and links">
+            <div class="statusbar-group">
+                <span class="status-dot @(vm.AuthStatus?.RemoteAccessEnabled == true ? "live" : "local")"></span>
+                <span class="mono-subtle">@vm.HostBaseUrl</span>
+                @if (vm.Manifest is { } manifest)
+                {
+                    <span class="statusbar-sep">·</span>
+                    <span>Agent: <strong>@manifest.AgentBackend</strong></span>
+                    <span class="statusbar-sep">·</span>
+                    <span>@(manifest.AutoPublishVerifiedReviews ? "Auto-publish verified reviews" : "Owner approval gate")</span>
+                }
+            </div>
+            <div class="statusbar-group">
+                <a class="statusbar-link" href="/api/agent/manifest" target="_blank" rel="noopener noreferrer">API Manifest</a>
+                <span class="statusbar-sep">·</span>
+                <a class="statusbar-link" href="https://github.com/glennawatson/PullRequestReviewer" target="_blank" rel="noopener noreferrer">GitHub</a>
+                <span class="statusbar-sep">·</span>
+                <span>MIT License</span>
+            </div>
+        </footer>
+    </div>
+}

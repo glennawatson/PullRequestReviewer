@@ -1,0 +1,35 @@
+services:
+  reviewer:
+    build:
+      context: .
+      dockerfile: Containerfile
+    ports:
+      # Bind both ports strictly to the host PC's loopback interface (127.0.0.1).
+      - "127.0.0.1:5179:5179"
+      - "127.0.0.1:5180:5180"
+    environment:
+      GH_TOKEN: ${GH_TOKEN:-}
+      PRR_OWNER_TOKEN: ${PRR_OWNER_TOKEN:-}
+      Reviewer__ScratchRootDirectory: /scratch
+    volumes:
+      # Pass host gh CLI configuration and Git identity read-only so reviews run under the owner's credentials.
+      - ${HOME}/.config/gh:/home/app/.config/gh:ro
+      - ${HOME}/.gitconfig:/home/app/.gitconfig:ro
+      - reviewer-scratch:/scratch
+      - reviewer-config:/home/app/.config/pull-request-reviewer
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  # Optional sidecar tunnel forwarding ONLY the isolated guest interface (port 5180).
+  cloudflared:
+    profiles: ["cloudflare"]
+    image: cloudflare/cloudflared:latest
+    command: tunnel --no-autoupdate --url http://reviewer:5180
+    depends_on:
+      - reviewer
+
+volumes:
+  reviewer-scratch:
+  reviewer-config:

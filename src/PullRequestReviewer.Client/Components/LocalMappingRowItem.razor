@@ -1,0 +1,12 @@
+@if (Mapping is { } map)
+{
+    <div class="mapping-row">
+        <div>
+            <strong class="mono-text">@map.Target</strong>
+            <div class="mono-subtle">@map.LocalPath</div>
+        </div>
+        <button type="button" class="ghost-btn danger-hover" @onclick="HandleRemoveAsync">
+            Remove
+        </button>
+    </div>
+}

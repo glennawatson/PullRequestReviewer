@@ -1,0 +1,30 @@
+{
+  "name": "PullRequestReviewer - Verified AI Code Review Studio",
+  "short_name": "PR Reviewer",
+  "description": "Local verified AI pull request review studio with dual-port isolation, scratch dependency staging and pluggable tunnel sharing.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#090d16",
+  "theme_color": "#090d16",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

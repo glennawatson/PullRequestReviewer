@@ -1,0 +1,88 @@
+@inherits ReactiveComponentBase<StudioViewModel>
+
+@if (ViewModel is { } vm && vm.AuthStatus is { } status)
+{
+    <div class="auth-gate-shell">
+        <section class="surface-card auth-hero">
+            <img class="auth-hero-logo" src="icon-192.png" alt="PullRequestReviewer" width="68" height="68" />
+            <div class="auth-hero-copy">
+                <div class="card-eyebrow">Self-Hosted Review Studio</div>
+                <h1>Verified AI Pull Request Reviews</h1>
+                <p class="muted-copy">
+                    Inspects pull request diffs and updated packages inside an isolated scratch workspace, verifies every cited file and line,
+                    and publishes reviews through your signed-in GitHub CLI identity.
+                </p>
+            </div>
+        </section>
+
+        <section class="auth-gate-grid">
+            <article class="surface-card auth-card">
+                <div class="card-eyebrow">External &amp; Invited Reviewers</div>
+                <h2>Guest Session Sign-In</h2>
+                <p class="muted-copy">
+                    Trigger verified AI pull request reviews on repositories explicitly shared by the host owner.
+                    Credentials are redeemed over POST into a strict HttpOnly session cookie.
+                </p>
+
+                <div class="status-callout @(status.RemoteAccessEnabled ? "ok" : "warn")">
+                    <strong>@(status.RemoteAccessEnabled ? "Remote sharing is open" : "Remote sharing is currently closed")</strong>
+                    <span>Policy: @FormatGuestPolicy(status.GuestAuthMode)</span>
+                </div>
+
+                @if (status.GuestAuthMode != GuestAuthMode.GitHubOAuth)
+                {
+                    <div class="field-group">
+                        <label for="guest-invite-input">Single-use Invitation Token</label>
+                        <input id="guest-invite-input"
+                               type="password"
+                               class="mono-input"
+                               placeholder="prr_..."
+                               @bind="vm.GuestInviteInput"
+                               @bind:event="oninput" />
+                        <span class="field-hint">Tip: opening a shared <code>#invite=prr_...</code> link redeems automatically without sending the secret in URL logs.</span>
+                    </div>
+
+                    <button type="button" class="primary-btn full-width" @onclick="RedeemGuestAsync">
+                        @(status.GuestAuthMode == GuestAuthMode.InviteAndGitHubOAuth ? "Stage Invitation Token" : "Redeem Invitation")
+                    </button>
+                }
+
+                @if (status.GitHubOAuthConfigured && status.GuestAuthMode != GuestAuthMode.InviteToken)
+                {
+                    <div class="divider-label">GitHub Identity Verification</div>
+                    <a class="secondary-btn full-width center-link" href="@vm.GitHubOAuthLoginUrl">
+                        Continue with GitHub OAuth
+                    </a>
+                }
+            </article>
+
+            @if (status.IsDirectLocalConnection)
+            {
+                <article class="surface-card auth-card owner-accent">
+                    <div class="card-eyebrow">Direct Loopback Interface Detected</div>
+                    <h2>Unlock PC Owner &amp; Admin Mode</h2>
+                    <p class="muted-copy">
+                        You are connected directly to the non-tunneled owner loopback port. Enter the owner bootstrap token printed in the
+                        <code>PullRequestReviewer.Web</code> startup console (or set via <code>PRR_OWNER_TOKEN</code>) to unlock Admin Mode,
+                        configure allowed repositories and local checkouts, and share temporary tunnel links.
+                    </p>
+
+                    <div class="field-group">
+                        <label for="owner-token-input">Owner Bootstrap Token</label>
+                        <input id="owner-token-input"
+                               type="password"
+                               class="mono-input"
+                               placeholder="pro_..."
+                               @bind="vm.OwnerTokenInput"
+                               @bind:event="oninput" />
+                        <span class="field-hint">Or open the one-click <code>http://127.0.0.1:5179/#owner=...</code> URL printed on startup.</span>
+                    </div>
+
+                    <button type="button" class="primary-btn owner-btn full-width" @onclick="SignInOwnerAsync">
+                        Unlock Owner Studio &amp; Admin Mode
+                    </button>
+                </article>
+            }
+        </section>
+    </div>
+}

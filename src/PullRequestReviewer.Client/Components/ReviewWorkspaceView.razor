@@ -1,0 +1,336 @@
+@inherits ReactiveComponentBase<ReviewWorkspaceViewModel>
+
+@if (ViewModel is { } vm)
+{
+    <div class="workspace-stack">
+        <section class="surface-card command-bar-card">
+            <div class="command-header-row">
+                <div>
+                    <div class="card-eyebrow">Fast Typeahead &amp; Direct PR Selector</div>
+                    <h2>Select Repository or Pull Request</h2>
+                </div>
+                <button type="button" class="secondary-btn" disabled="@vm.IsBusy" @onclick="SyncCatalogAsync">
+                    @(vm.IsBusy ? "Syncing..." : "Sync GitHub Catalog")
+                </button>
+            </div>
+
+            <div class="search-box-row">
+                <span class="search-icon" aria-hidden="true">/</span>
+                <input type="text"
+                       class="command-search-input"
+                       placeholder="Type repo name, camelCase acronym (hpl), owner/repo#42, or paste a GitHub PR URL..."
+                       value="@vm.SearchQuery"
+                       @oninput="OnSearchInput"
+                       @onkeydown="OnSearchKeyDownAsync" />
+                @if (!string.IsNullOrWhiteSpace(vm.SearchQuery))
+                {
+                    <button type="button" class="clear-btn" @onclick="ClearSearch">Clear</button>
+                }
+            </div>
+
+            @if (AuthStatus is { } auth && (auth.AllowedOrganisations.Count > 0 || auth.AllowedPersonalOwners.Count > 0))
+            {
+                <div class="owner-pills-row" role="group" aria-label="Filter by GitHub owner">
+                    <OwnerFilterPillItem Owner="@null"
+                                         DisplayText="All Allowed Sources"
+                                         IsActive="@(vm.SelectedOwnerFilter is null)"
+                                         OnSelected="SetOwnerFilterAsync" />
+                    @foreach (var org in auth.AllowedOrganisations)
+                    {
+                        <OwnerFilterPillItem Owner="@org"
+                                             DisplayText="@org"
+                                             KindBadge="ORG"
+                                             KindClass="org"
+                                             IsActive="@string.Equals(vm.SelectedOwnerFilter, org, StringComparison.OrdinalIgnoreCase)"
+                                             OnSelected="SetOwnerFilterAsync" />
+                    }
+                    @foreach (var user in auth.AllowedPersonalOwners)
+                    {
+                        <OwnerFilterPillItem Owner="@user"
+                                             DisplayText="@user"
+                                             KindBadge="USER"
+                                             KindClass="user"
+                                             IsActive="@string.Equals(vm.SelectedOwnerFilter, user, StringComparison.OrdinalIgnoreCase)"
+                                             OnSelected="SetOwnerFilterAsync" />
+                    }
+                </div>
+            }
+
+            @if (vm.DirectPullRequestMatch is { PullNumber: { } directNumber } direct)
+            {
+                <div class="direct-pr-banner">
+                    <div>
+                        <span class="badge accent">Direct PR Detected</span>
+                        <strong class="mono-text">@direct.Owner/@direct.Repository#@directNumber</strong>
+                    </div>
+                    <button type="button"
+                            class="primary-btn"
+                            disabled="@vm.IsBusy"
+                            @onclick="() => TriggerReviewAsync(direct.Owner, direct.Repository, directNumber)">
+                        Run Verified Review Now
+                    </button>
+                </div>
+            }
+
+            <div class="repo-results-grid" role="listbox" aria-label="Matching repositories">
+                @if (vm.MatchingRepositories.Count == 0)
+                {
+                    <div class="empty-inline">
+                        No indexed repositories match yet. Click <strong>Sync GitHub Catalog</strong> or configure allowed organisations and local folders in Admin Mode.
+                    </div>
+                }
+                else
+                {
+                    @for (var i = 0; i < vm.MatchingRepositories.Count; i++)
+                    {
+                        var repo = vm.MatchingRepositories[i];
+                        <RepositoryTileItem Repository="@repo"
+                                            IsSelected="@string.Equals(vm.SelectedRepository?.FullName, repo.FullName, StringComparison.OrdinalIgnoreCase)"
+                                            IsHighlighted="@(i == vm.HighlightedIndex)"
+                                            OnSelected="SelectRepositoryAsync" />
+                    }
+                }
+            </div>
+        </section>
+
+        @if (vm.SelectedRepository is { } activeRepo)
+        {
+            <section class="surface-card pr-drawer-card">
+                <div class="drawer-header">
+                    <div>
+                        <div class="card-eyebrow">Selected Repository</div>
+                        <h3>@activeRepo.FullName</h3>
+                    </div>
+                    <div class="pr-controls-cluster">
+                        <input type="text"
+                               class="compact-input"
+                               placeholder="Filter open PRs by #number, title or author..."
+                               @bind="vm.PullRequestFilter"
+                               @bind:event="oninput" />
+                        <button type="button" class="secondary-btn" disabled="@vm.IsBusy" @onclick="ReloadPullsAsync">
+                            Refresh PRs
+                        </button>
+                    </div>
+                </div>
+
+                <div class="focus-bar">
+                    <label class="toggle-row">
+                        <input type="checkbox" @bind="vm.ForceDependencyCheck" />
+                        <span>
+                            <strong>Force isolated scratch dependency verification</strong>
+                            <small>Unpacks and checks dependencies in scratch even when manifest diffs are indirect.</small>
+                        </span>
+                    </label>
+                    <div class="manual-pr-wrap">
+                        <label for="manual-pr-input">PR #</label>
+                        <div class="inline-pair">
+                            <input id="manual-pr-input"
+                                   type="number"
+                                   min="1"
+                                   class="mono-input narrow-number"
+                                   placeholder="42"
+                                   @bind="vm.ManualPullRequestNumber" />
+                            <button type="button"
+                                    class="primary-btn"
+                                    disabled="@(vm.IsBusy || vm.ManualPullRequestNumber is null or <= 0)"
+                                    @onclick="TriggerManualPrAsync">
+                                Review #
+                            </button>
+                        </div>
+                    </div>
+                </div>
+
+                @if (vm.OpenPullRequests.Count == 0)
+                {
+                    <div class="empty-inline">
+                        No open pull requests returned for <strong>@activeRepo.FullName</strong>. Enter any PR number above to run a review directly.
+                    </div>
+                }
+                else
+                {
+                    <div class="pr-list">
+                        @foreach (var pr in vm.OpenPullRequests)
+                        {
+                            <PullRequestRowItem PullRequest="@pr"
+                                                Disabled="@vm.IsBusy"
+                                                OnReviewRequested="TriggerSelectedRepoPrAsync" />
+                        }
+                    </div>
+                }
+            </section>
+        }
+
+        <section class="inspector-split">
+            <aside class="surface-card queue-rail">
+                <div class="rail-header">
+                    <h3>Review Queue &amp; History</h3>
+                    <span class="count-chip">@vm.RecentJobs.Count</span>
+                </div>
+
+                @if (vm.RecentJobs.Count == 0)
+                {
+                    <p class="muted-copy">Select an open pull request above to run your first dependency-verified AI code review.</p>
+                }
+                else
+                {
+                    <div class="job-card-list">
+                        @foreach (var job in vm.RecentJobs)
+                        {
+                            <ReviewJobRowItem Job="@job"
+                                              IsSelected="@string.Equals(vm.SelectedJob?.JobId, job.JobId, StringComparison.Ordinal)"
+                                              StageLabel="@FormatStage(job.Stage)"
+                                              StageClass="@GetStageClass(job.Stage)"
+                                              VerdictLabel="@(job.Verdict?.ToString())"
+                                              VerdictClass="@(job.Verdict is { } v ? GetVerdictClass(v) : string.Empty)"
+                                              OnInspect="InspectJobAsync" />
+                        }
+                    </div>
+                }
+            </aside>
+
+            <div class="surface-card inspector-stage">
+                @if (vm.SelectedJob is not { } selected)
+                {
+                    <div class="inspector-placeholder">
+                        <h3>Verified 5-Stage Review Pipeline</h3>
+                        <ol class="pipeline-explainer">
+                            <li><strong>GitHub PR &amp; Diff Fetch</strong>: loads changed files and commit SHAs via Refit + <code>gh pr diff</code>.</li>
+                            <li><strong>Scratch Dependency Staging</strong>: detects NuGet, CPM, SDK, npm and Actions updates and creates an isolated <code>0700</code> scratch folder.</li>
+                            <li><strong>AI Review Execution</strong>: invokes <code>claude</code>, <code>codex</code> or <code>agy</code> with workspace-scoped sandbox rules and host <code>gh</code> credential passthrough.</li>
+                            <li><strong>Hallucination &amp; Scratch Verification</strong>: runs a second verification pass confirming cited files/lines match the diff and dependency checks occurred in scratch.</li>
+                            <li><strong>GitHub Publication</strong>: submits via <code>gh pr review</code> under your GitHub identity and confirms publication with <code>gh pr view</code>.</li>
+                        </ol>
+                    </div>
+                }
+                else
+                {
+                    <div class="inspector-head">
+                        <div>
+                            <div class="card-eyebrow">Job @selected.JobId · Triggered by @selected.TriggeredBy</div>
+                            <h3>@selected.Owner/@selected.Repository #@selected.PullNumber @(string.IsNullOrWhiteSpace(selected.PullRequestTitle) ? string.Empty : $"- {selected.PullRequestTitle}")</h3>
+                        </div>
+                        <div class="inspector-actions">
+                            @if (selected.Stage == ReviewStage.AwaitingApproval && IsOwner)
+                            {
+                                <button type="button" class="primary-btn owner-btn" disabled="@vm.IsBusy" @onclick="ApproveJobAsync">
+                                    Approve &amp; Publish to GitHub
+                                </button>
+                            }
+                            @if (!ReviewWorkspaceViewModel.IsTerminalStage(selected.Stage) && IsOwner)
+                            {
+                                <button type="button" class="ghost-btn danger-hover" @onclick="CancelJobAsync">
+                                    Cancel
+                                </button>
+                            }
+                            @if (!string.IsNullOrWhiteSpace(selected.PublishedReviewUrl))
+                            {
+                                <a class="secondary-btn" href="@selected.PublishedReviewUrl" target="_blank" rel="noopener noreferrer">
+                                    Open Review on GitHub
+                                </a>
+                            }
+                        </div>
+                    </div>
+
+                    <div class="stepper-track" aria-label="Review pipeline progress">
+                        @foreach (var step in PipelineSteps)
+                        {
+                            <div class="step-node @GetStepStateClass(selected.Stage, step.Stage)">
+                                <span class="step-index">@step.Order</span>
+                                <span class="step-label">@step.Label</span>
+                            </div>
+                        }
+                    </div>
+
+                    <div class="verification-strip @(selected.VerificationPassed ? "verified" : "pending")">
+                        <div>
+                            <strong>@(selected.VerificationPassed ? "Diff & Scratch Verification Passed" : $"Status: {FormatStage(selected.Stage)}")</strong>
+                            @if (!string.IsNullOrWhiteSpace(selected.ErrorMessage))
+                            {
+                                <span class="error-inline">@selected.ErrorMessage</span>
+                            }
+                        </div>
+                        <div class="meta-badges">
+                            @if (selected.Verdict is { } v)
+                            {
+                                <span class="verdict-tag @GetVerdictClass(v)">Verdict: @v</span>
+                            }
+                            <span class="badge muted">Dependencies Changed: @selected.DetectedDependencies.Count</span>
+                            <span class="badge muted">Scratch Files: @selected.ScratchFilesCount</span>
+                        </div>
+                    </div>
+
+                    @if (selected.DetectedDependencies.Count > 0)
+                    {
+                        <div class="dep-section">
+                            <h4>Detected Dependency &amp; Tooling Updates (Verified in Isolated Scratch)</h4>
+                            <div class="dep-grid">
+                                @foreach (var dep in selected.DetectedDependencies)
+                                {
+                                    <div class="dep-card">
+                                        <div class="dep-top">
+                                            <span class="eco-badge">@dep.Ecosystem</span>
+                                            <strong class="mono-text">@dep.Name</strong>
+                                        </div>
+                                        <div class="dep-versions mono-text">
+                                            @(dep.PreviousVersion ?? "added") → @dep.NewVersion
+                                        </div>
+                                        <div class="mono-subtle">@dep.SourceFile</div>
+                                    </div>
+                                }
+                            </div>
+                        </div>
+                    }
+
+                    <div class="output-tabs">
+                        <button type="button"
+                                class="sub-tab @(vm.ActiveOutputTab == ReviewOutputTab.LiveEvents ? "active" : string.Empty)"
+                                @onclick="() => vm.ActiveOutputTab = ReviewOutputTab.LiveEvents">
+                            Live Execution Stream (@vm.SelectedJobEvents.Count)
+                        </button>
+                        <button type="button"
+                                class="sub-tab @(vm.ActiveOutputTab == ReviewOutputTab.VerifiedMarkdown ? "active" : string.Empty)"
+                                @onclick="() => vm.ActiveOutputTab = ReviewOutputTab.VerifiedMarkdown">
+                            Verified Review Body
+                        </button>
+                        <button type="button"
+                                class="sub-tab @(vm.ActiveOutputTab == ReviewOutputTab.VerificationNotes ? "active" : string.Empty)"
+                                @onclick="() => vm.ActiveOutputTab = ReviewOutputTab.VerificationNotes">
+                            Verification Audit Notes
+                        </button>
+                    </div>
+
+                    <div class="output-viewport">
+                        @if (vm.ActiveOutputTab == ReviewOutputTab.LiveEvents)
+                        {
+                            <div class="event-console">
+                                @if (vm.SelectedJobEvents.Count == 0)
+                                {
+                                    <div class="console-line muted">Waiting for pipeline events...</div>
+                                }
+                                else
+                                {
+                                    @foreach (var evt in vm.SelectedJobEvents)
+                                    {
+                                        <div class="console-line @(evt.IsError ? "err" : string.Empty)">
+                                            <span class="console-ts">@evt.Timestamp.ToLocalTime().ToString("HH:mm:ss", CultureInfo.InvariantCulture)</span>
+                                            <span class="console-stage">[@evt.Stage]</span>
+                                            <span class="console-msg">@evt.Message</span>
+                                        </div>
+                                    }
+                                }
+                            </div>
+                        }
+                        else if (vm.ActiveOutputTab == ReviewOutputTab.VerifiedMarkdown)
+                        {
+                            <pre class="markdown-pane">@(string.IsNullOrWhiteSpace(selected.VerifiedMarkdown) ? "Verified review markdown will appear here once the verification pass completes." : selected.VerifiedMarkdown)</pre>
+                        }
+                        else
+                        {
+                            <pre class="markdown-pane">@(string.IsNullOrWhiteSpace(selected.DependencyReason) ? $"Scratch files inspected: {selected.ScratchFilesCount}. Verification passed: {selected.VerificationPassed}." : $"{selected.DependencyReason}\nScratch files inspected: {selected.ScratchFilesCount}\nVerification passed: {selected.VerificationPassed}")</pre>
+                        }
+                    </div>
+                }
+            </div>
+        </section>
+    </div>
+}
