@@ -52,8 +52,9 @@ public sealed class PersistenceFuzzTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task SettingsStore_AnyFile_LoadsOrFallsBack(CancellationToken cancellationToken) =>
         Gen.Select(Gen.Enum<FileShape>(), FuzzInputs.Text, Gen.Int[0, int.MaxValue]).SampleAsync(
-            async (shape, text, cut) =>
+            async (generated, text, cut) =>
             {
+                var shape = Effective(generated);
                 var folder = Directory.CreateTempSubdirectory("prr-settings-file-").FullName;
                 try
                 {
@@ -88,8 +89,9 @@ public sealed class PersistenceFuzzTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     public Task InviteGate_AnyFile_FailsClosedAndKeepsWorking(CancellationToken cancellationToken) =>
         Gen.Select(Gen.Enum<FileShape>(), FuzzInputs.Text, Gen.Int[0, int.MaxValue]).SampleAsync(
-            async (shape, text, cut) =>
+            async (generated, text, cut) =>
             {
+                var shape = Effective(generated);
                 var folder = Directory.CreateTempSubdirectory("prr-invite-file-").FullName;
                 try
                 {
@@ -110,6 +112,12 @@ public sealed class PersistenceFuzzTests
             },
             iter: Cases,
             threads: 1);
+
+    /// <summary>Gets the shape the file really has: Windows cannot take read access away from its owner here, so an unreadable file is a whole one.</summary>
+    /// <param name="shape">Generated shape.</param>
+    /// <returns>The shape on this operating system.</returns>
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static FileShape Effective(FileShape shape) => shape == FileShape.Unreadable && OperatingSystem.IsWindows() ? FileShape.Whole : shape;
 
     /// <summary>Saves settings the way the app does and returns the file text.</summary>
     /// <param name="path">File to write.</param>
