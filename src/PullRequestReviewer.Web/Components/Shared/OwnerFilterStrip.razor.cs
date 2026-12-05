@@ -3,7 +3,6 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
-using Microsoft.AspNetCore.Components;
 using PullRequestReviewer.Web.ViewModels;
 
 namespace PullRequestReviewer.Web.Components.Shared;
@@ -12,10 +11,6 @@ namespace PullRequestReviewer.Web.Components.Shared;
 [DebuggerDisplay("OwnerFilterStrip")]
 public partial class OwnerFilterStrip : ReactiveComponentBase<ReviewStudioViewModel>
 {
-    /// <summary>Gets or sets a value indicating whether the caller is the localhost owner.</summary>
-    [Parameter]
-    public bool IsLocalOwner { get; set; }
-
     /// <summary>Updates <see cref="ReviewStudioViewModel.SelectedOwner"/>.</summary>
     /// <param name="owner">Selected owner login or <see langword="null"/>.</param>
     protected void SelectOwner(string? owner) => ViewModel!.SelectedOwner = owner;

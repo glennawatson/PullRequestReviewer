@@ -56,6 +56,28 @@ Get a quick AI review of a GitHub pull request from your own coding agent (`clau
 - **Let someone start one remotely** through a tunnel you open and an invite you send. They use your setup and your sandbox rules, but never see your accounts, keys, files or Admin.
 - **Every review is isolated** the same way, whoever starts it. A bad pull request or a tricked agent can only read that one pull request, cannot change it, and cannot reach your machine.
 
+## See it
+
+**Review Studio.** Pick a repository and a pull request, start the review, and watch the agent work.
+
+![The Review Studio with a pull request picked](docs/images/overview-studio.png)
+
+**Admin.** A setup guide walks you through each step and ticks it off when it is done.
+
+![The Admin page with the setup guide](docs/images/overview-admin.png)
+
+**Review sandbox.** Choose how each review is isolated, and see the exact command it will run.
+
+![The Review sandbox settings with the command preview](docs/images/admin-sandbox.png)
+
+## Guides
+
+| Guide | For | What it covers |
+| --- | --- | --- |
+| [Admin guide](docs/admin-guide.md) | The owner | Every Admin option: what can be reviewed, the coding agent, the review sandbox, tunnels, invites and the audit log. |
+| [User guide](docs/user-guide.md) | Invited collaborators and the owner | Signing in with an invite, finding a pull request, starting a review and reading it. |
+| [Setup guide](docs/setup.md) | The owner | Installing the tools, building agent images, signing in agents, limiting network access and stronger isolation. |
+
 ## Install
 
 Download the archive for your system from [GitHub releases](https://github.com/glennawatson/PullRequestReviewer/releases):
@@ -91,6 +113,8 @@ Open `http://127.0.0.1:5180` in your browser.
 4. Go back to the studio, pick a repository and a pull request, or paste `owner/repo#42` or a pull request link.
 5. Start the review and watch the output. The review link appears when it is posted.
 
+The [admin guide](docs/admin-guide.md) explains every option, and the [user guide](docs/user-guide.md) explains the studio.
+
 ## Share with another developer
 
 1. In **Admin**, pick a tunnel and start sharing. Choose one that checks who visitors are, such as Microsoft Dev Tunnels without anonymous access, or a Cloudflare Quick Tunnel with allowed emails.
@@ -99,6 +123,8 @@ Open `http://127.0.0.1:5180` in your browser.
 4. Revoke the invite or stop sharing to end their access straight away.
 
 You stay in charge: only you can start tunnels, mint invites, and choose which organisations and repositories are available. Private repositories stay hidden from invited developers unless you allow them.
+
+Send invited developers the [user guide](docs/user-guide.md). It shows them how to sign in and ask for a review.
 
 ## Stay safe
 

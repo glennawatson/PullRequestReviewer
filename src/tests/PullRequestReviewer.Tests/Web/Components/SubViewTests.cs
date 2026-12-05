@@ -65,25 +65,22 @@ public sealed class SubViewTests
         await Assert.That(cut.FindAll("#ctr-proxy").Count).IsEqualTo(mode == SandboxNetworkMode.Custom ? 1 : 0);
     }
 
-    /// <summary>Verifies the owner filter is empty without a view model, and with no owners only the owner is told to add one.</summary>
-    /// <param name="isLocalOwner">Whether the owner is viewing.</param>
+    /// <summary>Verifies the owner filter shows nothing without a view model or when only single repositories are allowed.</summary>
     /// <param name="cancellationToken">Test cancellation token.</param>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    [Arguments(true)]
-    [Arguments(false)]
-    public async Task OwnerFilterStrip_NoOwners_HintsOnlyForOwner(bool isLocalOwner, CancellationToken cancellationToken)
+    public async Task OwnerFilterStrip_NoOwners_ShowsNothing(CancellationToken cancellationToken)
     {
         await using var harness = await ComponentHarness.StartAsync(cancellationToken);
         var store = harness.Services.GetRequiredService<ReviewerSettingsStore>();
-        _ = await store.SaveAsync(store.Current with { AllowedOwners = [] }, cancellationToken);
+        _ = await store.SaveAsync(store.Current with { AllowedOwners = [], AllowedRepositories = ["dotnet/runtime"] }, cancellationToken);
         var vm = harness.Services.GetRequiredService<ReviewStudioViewModel>();
 
-        var empty = harness.Context.Render<OwnerFilterStrip>(p => p.Add(static x => x.IsLocalOwner, isLocalOwner));
-        var cut = harness.Context.Render<OwnerFilterStrip>(p => p.Add(static x => x.ViewModel, vm).Add(static x => x.IsLocalOwner, isLocalOwner));
+        var empty = harness.Context.Render<OwnerFilterStrip>();
+        var cut = harness.Context.Render<OwnerFilterStrip>(p => p.Add(static x => x.ViewModel, vm));
 
         await Assert.That(empty.Markup.Trim()).IsEmpty();
-        await Assert.That(cut.Markup.Contains("No GitHub owners configured yet", StringComparison.Ordinal)).IsEqualTo(isLocalOwner);
+        await Assert.That(cut.Markup.Trim()).IsEmpty();
     }
 
     /// <summary>Verifies the pull request list is empty without a view model.</summary>
