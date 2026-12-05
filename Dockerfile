@@ -1,5 +1,5 @@
 # Builds PullRequestReviewer.Web on .NET 11 RC2 and runs it on a rootless chiseled Ubuntu image.
-FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS build
 ARG TARGETARCH
 WORKDIR /repo
 
@@ -24,7 +24,7 @@ RUN dotnet publish src/PullRequestReviewer.Web/PullRequestReviewer.Web.csproj \
 
 RUN mkdir -p /data/config
 
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled AS runtime
+FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute-chiseled@sha256:d65614f569196c51b093c6ca79cd15c05ca048ab3b7308add972d04b225500c8 AS runtime
 WORKDIR /app
 COPY --from=build /app/publish ./
 COPY --from=build --chown=$APP_UID /data/config /home/app/.config/pull-request-reviewer
