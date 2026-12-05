@@ -1,0 +1,24 @@
+@inherits ReactiveComponentBase<ReviewStudioViewModel>
+
+@if (ViewModel?.SelectedRepository is { } selectedRepo)
+{
+    <p class="muted">Repository: <strong class="mono">@selectedRepo.FullName</strong></p>
+
+    <div class="field">
+        <label for="manual-pr">PR Number</label>
+        <input id="manual-pr"
+               type="text"
+               placeholder="Enter PR # or click below"
+               @bind="ViewModel.ManualPullNumber"
+               @bind:event="oninput" />
+    </div>
+
+    <div class="list-scroll">
+        @foreach (var pr in ViewModel.OpenPullRequests)
+        {
+            <PullRequestRow PullRequest="pr"
+                            Selected="@(ViewModel.SelectedPullRequest?.Number == pr.Number)"
+                            OnSelect="SelectPullRequestAsync" />
+        }
+    </div>
+}

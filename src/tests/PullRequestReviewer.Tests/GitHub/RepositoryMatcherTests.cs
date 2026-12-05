@@ -20,9 +20,9 @@ public sealed class RepositoryMatcherTests
     /// <summary>Sample repository list shared as immutable test data.</summary>
     private static readonly IReadOnlyList<GitHubRepository> SampleRepos =
     [
-        new() { Name = "HyperPDFLibrary", FullName = "glennawatson/HyperPDFLibrary", Owner = new() { Login = "glennawatson" }, LocalPath = "/local/hpl" },
-        new() { Name = "ReactiveUI", FullName = "reactiveui/ReactiveUI", Owner = new() { Login = "reactiveui" }, Description = "MVVM framework" },
-        new() { Name = "Primitives", FullName = "reactiveui/Primitives", Owner = new() { Login = "reactiveui" } },
+        new("HyperPDFLibrary", "glennawatson/HyperPDFLibrary", new("glennawatson"), null, false, null, null, "/local/hpl"),
+        new("ReactiveUI", "reactiveui/ReactiveUI", new("reactiveui"), "MVVM framework", false, null, null, null),
+        new("Primitives", "reactiveui/Primitives", new("reactiveui"), null, false, null, null, null),
     ];
 
     /// <summary>Verifies camelCase initials rank <c>HyperPDFLibrary</c> first when typing <c>hpl</c>.</summary>
@@ -72,7 +72,8 @@ public sealed class RepositoryMatcherTests
         var tempConfig = Path.Combine(Path.GetTempPath(), $"prr-idx-{Guid.NewGuid():N}.json");
         try
         {
-            using var store = new ReviewerSettingsStore(new() { AllowedOwners = ["reactiveui"], GitHubToken = "tok" }, tempConfig);
+            var seed = ReviewerSettings.Default with { AllowedOwners = ["reactiveui"], GitHubToken = "tok" };
+            using var store = new ReviewerSettingsStore(seed, tempConfig);
             using var handler = new StubHttpMessageHandler(static req =>
             {
                 var path = req.RequestUri?.AbsolutePath ?? string.Empty;

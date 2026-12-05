@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace PullRequestReviewer.Configuration;
@@ -32,7 +33,7 @@ public sealed class ReviewerSettingsStore : IDisposable
     public ReviewerSettingsStore(ReviewerSettings? seed, string? filePath)
     {
         FilePath = string.IsNullOrWhiteSpace(filePath) ? GetDefaultSettingsPath() : Path.GetFullPath(filePath);
-        var loaded = TryLoadFromDisk(FilePath) ?? seed ?? new ReviewerSettings();
+        var loaded = TryLoadFromDisk(FilePath) ?? seed ?? ReviewerSettings.Default;
         _changed = new(loaded);
     }
 
@@ -44,6 +45,12 @@ public sealed class ReviewerSettingsStore : IDisposable
 
     /// <summary>Gets an observable stream that emits the current settings and every saved update.</summary>
     public IObservable<ReviewerSettings> Changed => _changed;
+
+    /// <summary>Computes the cross-platform user config path for collaborator invite hashes.</summary>
+    /// <returns>Absolute file path.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static string GetDefaultInvitesPath() =>
+        Path.Combine(GetDefaultConfigDirectory(), "invites.json");
 
     /// <summary>Saves <paramref name="settings"/> atomically to disk with owner-only Unix permissions and notifies subscribers.</summary>
     /// <param name="settings">Updated settings.</param>
@@ -94,16 +101,22 @@ public sealed class ReviewerSettingsStore : IDisposable
         _saveGate.Dispose();
     }
 
-    /// <summary>Computes the cross-platform user config path for settings.</summary>
-    /// <returns>Absolute file path.</returns>
-    private static string GetDefaultSettingsPath()
+    /// <summary>Computes the cross-platform user config directory.</summary>
+    /// <returns>Absolute directory path.</returns>
+    private static string GetDefaultConfigDirectory()
     {
         var configRoot = OperatingSystem.IsWindows()
             ? Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData)
             : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".config");
 
-        return Path.Combine(configRoot, "pull-request-reviewer", "settings.json");
+        return Path.Combine(configRoot, "pull-request-reviewer");
     }
+
+    /// <summary>Computes the cross-platform user config path for settings.</summary>
+    /// <returns>Absolute file path.</returns>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static string GetDefaultSettingsPath() =>
+        Path.Combine(GetDefaultConfigDirectory(), "settings.json");
 
     /// <summary>Loads existing settings from <paramref name="path"/> when present and valid.</summary>
     /// <param name="path">Settings file path.</param>

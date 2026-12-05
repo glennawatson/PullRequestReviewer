@@ -8,14 +8,9 @@ using System.Text.Json.Serialization;
 namespace PullRequestReviewer.GitHub;
 
 /// <summary>Represents a pull request branch reference.</summary>
+/// <param name="Ref">Branch name.</param>
+/// <param name="Sha">Commit SHA.</param>
 [DebuggerDisplay("GitHubBranch: {Ref}")]
-public sealed record GitHubBranch
-{
-    /// <summary>Gets the branch name.</summary>
-    [JsonPropertyName("ref")]
-    public string Ref { get; init; } = string.Empty;
-
-    /// <summary>Gets the commit SHA.</summary>
-    [JsonPropertyName("sha")]
-    public string Sha { get; init; } = string.Empty;
-}
+public sealed record GitHubBranch(
+    [property: JsonPropertyName("ref")] string Ref,
+    [property: JsonPropertyName("sha")] string Sha);

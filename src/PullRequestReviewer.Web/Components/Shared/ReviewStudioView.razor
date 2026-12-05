@@ -34,24 +34,7 @@
                 </div>
             }
 
-            @if (ViewModel.AllowedOwners.Count > 0)
-            {
-                <div class="chips">
-                    <OwnerFilterChip Owner="@null"
-                                     Selected="@(ViewModel.SelectedOwner is null)"
-                                     OnSelected="OnOwnerSelected" />
-                    @foreach (var owner in ViewModel.AllowedOwners)
-                    {
-                        <OwnerFilterChip Owner="@owner"
-                                         Selected="@string.Equals(ViewModel.SelectedOwner, owner, StringComparison.OrdinalIgnoreCase)"
-                                         OnSelected="OnOwnerSelected" />
-                    }
-                </div>
-            }
-            else if (IsLocalOwner)
-            {
-                <p class="muted">No GitHub owners configured yet. Add your org or username in <a href="/admin">Admin Mode</a>.</p>
-            }
+            <OwnerFilterStrip ViewModel="ViewModel" IsLocalOwner="IsLocalOwner" />
 
             <div class="list-scroll">
                 @foreach (var repo in ViewModel.MatchingRepositories)
@@ -69,31 +52,14 @@
                 <span class="badge">Agent: @ViewModel.ActiveAgentKind</span>
             </div>
 
-            @if (ViewModel.SelectedRepository is { } selectedRepo)
+            @if (ViewModel.SelectedRepository is not null)
             {
-                <p class="muted">Repository: <strong class="mono">@selectedRepo.FullName</strong></p>
-
-                <div class="field">
-                    <label for="manual-pr">PR Number</label>
-                    <input id="manual-pr"
-                           type="text"
-                           placeholder="Enter PR # or click below"
-                           @bind="ViewModel.ManualPullNumber"
-                           @bind:event="oninput" />
-                </div>
-
-                <div class="list-scroll">
-                    @foreach (var pr in ViewModel.OpenPullRequests)
-                    {
-                        <PullRequestRow PullRequest="pr"
-                                        Selected="@(ViewModel.SelectedPullRequest?.Number == pr.Number)"
-                                        OnSelect="OnPullRequestSelectedAsync" />
-                    }
-                </div>
+                <SelectedRepositoryPullsSubView ViewModel="ViewModel" />
             }
-            else
+
+            @if (ViewModel.SelectedRepository is null)
             {
-                <p class="muted">Click a repository on the left to list its open pull requests, or paste <span class="mono">owner/repo#number</span> directly.</p>
+                <NoRepositorySelectedSubView />
             }
 
             <button type="button"
@@ -106,22 +72,7 @@
             <hr style="border: none; border-top: 1px solid var(--border); width: 100%; margin: 4px 0;" />
 
             <h3 class="card-title">Recent Runs</h3>
-            @if (ViewModel.Runs.Count == 0)
-            {
-                <p class="muted">No review runs started in this session yet.</p>
-            }
-            else
-            {
-                <div class="list-scroll" style="max-height: 220px;">
-                    @foreach (var run in ViewModel.Runs)
-                    {
-                        <ReviewRunRow Run="run"
-                                      Selected="@(ViewModel.SelectedRun?.Id == run.Id)"
-                                      OnSelect="OnRunSelectedAsync"
-                                      OnCancel="OnCancelRunAsync" />
-                    }
-                </div>
-            }
+            <RecentRunsSubView ViewModel="ViewModel" />
         </section>
 
         <section class="card">
@@ -133,9 +84,7 @@
                 }
             </div>
 
-            <div class="terminal">@(ViewModel.LiveLogLines.Count == 0
-                ? "Select a pull request and click 'Review Pull Request Now'. The coding agent checks out the PR into a temporary folder, runs any dev tools it needs, posts its review with gh pr review, and cleans up."
-                : string.Join('\n', ViewModel.LiveLogLines))</div>
+            <div class="terminal">@TerminalText</div>
         </section>
     </div>
 }

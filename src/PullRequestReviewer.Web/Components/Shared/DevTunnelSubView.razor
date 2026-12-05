@@ -1,0 +1,24 @@
+@inherits ReactiveComponentBase<AdminViewModel>
+
+@if (ViewModel is not null)
+{
+    <div class="field">
+        <label>Dev Tunnel Access Mode</label>
+        <select @bind="ViewModel.DevTunnelAuthMode">
+            <option value="@DevTunnelAuthMode.AnonymousWithAppInvite">Anonymous tunnel + PullRequestReviewer Collaborator Cookie</option>
+            <option value="@DevTunnelAuthMode.OwnerOAuthOnly">Signed-in DevTunnel Owner Only</option>
+            <option value="@DevTunnelAuthMode.OrganizationOAuth">Microsoft Entra Organisation OAuth</option>
+        </select>
+    </div>
+    <div class="row-inline">
+        <input id="devtunnel-gh" type="checkbox" @bind="ViewModel.DevTunnelUseGitHubLogin" />
+        <label for="devtunnel-gh">Login via GitHub (<span class="mono">devtunnel user login -g</span>)</label>
+    </div>
+    @if (ViewModel.DevTunnelAuthMode == DevTunnelAuthMode.OrganizationOAuth)
+    {
+        <div class="field">
+            <label>Organisation / Tenant ID</label>
+            <input type="text" placeholder="Entra organisation or tenant ID" @bind="ViewModel.DevTunnelOrganization" />
+        </div>
+    }
+}

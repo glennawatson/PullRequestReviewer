@@ -7,8 +7,20 @@ using System.Diagnostics;
 namespace PullRequestReviewer.Configuration;
 
 /// <summary>Top-level persisted configuration for allowed GitHub owners, local folders, coding agent and tunnels.</summary>
+/// <param name="AllowedOwners">Allowed GitHub organisations and personal usernames.</param>
+/// <param name="LocalLocations">Optional local disk locations mapped to owners or <c>owner/repo</c> checkouts.</param>
+/// <param name="GitHubToken">Optional GitHub token override; when blank, <c>gh auth token</c> is used.</param>
+/// <param name="ListenPort">Localhost TCP port the web app listens on.</param>
+/// <param name="Agent">Coding CLI agent settings.</param>
+/// <param name="Tunnel">Tunnel sharing settings.</param>
 [DebuggerDisplay("ReviewerSettings: Owners={AllowedOwners.Count}, Agent={Agent.Kind}")]
-public sealed record ReviewerSettings
+public sealed record ReviewerSettings(
+    IReadOnlyList<string> AllowedOwners,
+    IReadOnlyList<LocalRepoLocation> LocalLocations,
+    string? GitHubToken,
+    int ListenPort,
+    AgentSettings Agent,
+    TunnelSettings Tunnel)
 {
     /// <summary>Default localhost HTTP port.</summary>
     private const int DefaultListenPortValue = 5180;
@@ -16,23 +28,14 @@ public sealed record ReviewerSettings
     /// <summary>Gets the default localhost HTTP port.</summary>
     public static int DefaultListenPort => DefaultListenPortValue;
 
-    /// <summary>Gets the allowed GitHub organisations and personal usernames.</summary>
-    public IReadOnlyList<string> AllowedOwners { get; init; } = [];
-
-    /// <summary>Gets optional local disk locations mapped to owners or <c>owner/repo</c> checkouts.</summary>
-    public IReadOnlyList<LocalRepoLocation> LocalLocations { get; init; } = [];
-
-    /// <summary>Gets an optional GitHub token override; when blank, <c>gh auth token</c> is used.</summary>
-    public string? GitHubToken { get; init; }
-
-    /// <summary>Gets the localhost TCP port the web app listens on.</summary>
-    public int ListenPort { get; init; } = DefaultListenPortValue;
-
-    /// <summary>Gets the coding CLI agent settings.</summary>
-    public AgentSettings Agent { get; init; } = new();
-
-    /// <summary>Gets the tunnel sharing settings.</summary>
-    public TunnelSettings Tunnel { get; init; } = new();
+    /// <summary>Gets the default <see cref="ReviewerSettings"/> instance.</summary>
+    public static ReviewerSettings Default { get; } = new(
+        AllowedOwners: [],
+        LocalLocations: [],
+        GitHubToken: null,
+        DefaultListenPortValue,
+        AgentSettings.Default,
+        TunnelSettings.Default);
 
     /// <summary>Checks whether <paramref name="owner"/> is in <see cref="AllowedOwners"/>.</summary>
     /// <param name="owner">GitHub organisation or username.</param>
@@ -62,14 +65,12 @@ public sealed record ReviewerSettings
     /// <returns>Full directory path when found on disk; otherwise <see langword="null"/>.</returns>
     public string? TryResolveLocalCheckout(string owner, string repo)
     {
-        if (string.IsNullOrWhiteSpace(owner) || string.IsNullOrWhiteSpace(repo))
-        {
-            return null;
-        }
-
-        var cleanOwner = owner.Trim();
-        var cleanRepo = repo.Trim();
-        return TryFindExactCheckout($"{cleanOwner}/{cleanRepo}") ?? TryFindOwnerCheckout(cleanOwner, cleanRepo);
+        var cleanOwner = owner?.Trim();
+        var cleanRepo = repo?.Trim();
+        return GitHub.PullRequestTarget.IsValidSegment(cleanOwner)
+            && GitHub.PullRequestTarget.IsValidSegment(cleanRepo)
+            ? TryFindExactCheckout($"{cleanOwner}/{cleanRepo}") ?? TryFindOwnerCheckout(cleanOwner, cleanRepo)
+            : null;
     }
 
     /// <summary>Finds an exact <c>owner/repo</c> local directory mapping.</summary>
@@ -108,10 +109,14 @@ public sealed record ReviewerSettings
                 continue;
             }
 
-            var candidate = Path.Combine(loc.DirectoryPath, repo);
-            if (Directory.Exists(candidate))
+            var baseRoot = Path.GetFullPath(loc.DirectoryPath);
+            var candidate = Path.GetFullPath(Path.Combine(baseRoot, repo));
+            var prefix = baseRoot.EndsWith(Path.DirectorySeparatorChar)
+                ? baseRoot
+                : $"{baseRoot}{Path.DirectorySeparatorChar}";
+            if (candidate.StartsWith(prefix, StringComparison.Ordinal) && Directory.Exists(candidate))
             {
-                return Path.GetFullPath(candidate);
+                return candidate;
             }
         }
 

@@ -32,12 +32,13 @@ public static class GitCheckoutHelpers
         ArgumentNullException.ThrowIfNull(processRunner);
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(target);
+        target.EnsureValid();
         ArgumentNullException.ThrowIfNull(environment);
 
         var tempDir = Path.Combine(
             Path.GetTempPath(),
             "pull-request-reviewer",
-            string.Create(CultureInfo.InvariantCulture, $"{target.Owner}-{target.Repository}-pr{target.PullNumber}-{Guid.NewGuid():N}"));
+            Guid.NewGuid().ToString("N"));
 
         _ = Directory.CreateDirectory(tempDir);
         if (!OperatingSystem.IsWindows())

@@ -47,7 +47,7 @@ public sealed class PullRequestReviewDispatcherTests
         };
 
         var prompt = ReviewPromptHelpers.BuildReviewPrompt(AllowedOrg, "ReactiveUI", PromptPullNumber);
-        var settings = new AgentSettings { Kind = kind, Model = "sonnet" };
+        var settings = AgentSettings.Default with { Kind = kind, Model = "sonnet" };
         var spec = agent.CreateReviewProcess("/tmp/worktree", prompt, settings, new Dictionary<string, string?>());
 
         await Assert.That(spec.FileName).IsEqualTo(expectedCommand);
@@ -82,7 +82,13 @@ public sealed class PullRequestReviewDispatcherTests
                 },
                 []);
 
-            var settings = new ReviewerSettings { AllowedOwners = [AllowedOrg], GitHubToken = "ghs_test", Agent = new() { Kind = AgentKind.ClaudeCode } };
+            var settings = ReviewerSettings.Default with
+            {
+                AllowedOwners = [AllowedOrg],
+                GitHubToken = "ghs_test",
+                Agent = AgentSettings.Default with { Kind = AgentKind.ClaudeCode },
+            };
+
             using var store = new ReviewerSettingsStore(settings, tempConfig);
             using var dispatcher = new PullRequestReviewDispatcher(store, runner);
 
@@ -116,7 +122,8 @@ public sealed class PullRequestReviewDispatcherTests
         var tempConfig = Path.Combine(Path.GetTempPath(), $"prr-unauth-{Guid.NewGuid():N}.json");
         try
         {
-            using var store = new ReviewerSettingsStore(new() { AllowedOwners = [AllowedOrg] }, tempConfig);
+            var seed = ReviewerSettings.Default with { AllowedOwners = [AllowedOrg] };
+            using var store = new ReviewerSettingsStore(seed, tempConfig);
             using var dispatcher = new PullRequestReviewDispatcher(store, new FakeProcessRunner());
 
             await Assert.That(() => dispatcher.Dispatch(new("someone-else", "Repo", 1)))

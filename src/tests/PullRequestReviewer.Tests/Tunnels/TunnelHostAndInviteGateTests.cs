@@ -15,8 +15,8 @@ namespace PullRequestReviewer.Tests.Tunnels;
 [DebuggerDisplay("TunnelHostAndInviteGateTests")]
 public sealed class TunnelHostAndInviteGateTests
 {
-    /// <summary>Invite lifetime in minutes for redemption tests.</summary>
-    private const int InviteLifetimeMinutes = 30;
+    /// <summary>Expected access count after two collaborator sign-ins.</summary>
+    private const int ExpectedMultiUseCount = 2;
 
     /// <summary>Verifies <see cref="CliProcessHelpers.TryExtractHttpsUri"/> skips vendor documentation URLs and returns the live tunnel endpoint.</summary>
     /// <param name="cancellationToken">Test cancellation token.</param>
@@ -46,7 +46,8 @@ public sealed class TunnelHostAndInviteGateTests
                 static (_, _) => new ProcessResult(0, string.Empty, string.Empty),
                 ["INF +------------------------------------------------------------+", "INF |  https://demo-review.trycloudflare.com  |"]);
 
-            using var store = new ReviewerSettingsStore(new() { Tunnel = new() { Provider = TunnelKind.Cloudflare } }, tempConfig);
+            var seed = ReviewerSettings.Default with { Tunnel = TunnelSettings.Default with { Provider = TunnelKind.Cloudflare } };
+            using var store = new ReviewerSettingsStore(seed, tempConfig);
             await using var host = new TunnelHost(store, runner);
 
             var status = await host.StartAsync(new("http://127.0.0.1:5180"), TunnelKind.Cloudflare, cancellationToken);
@@ -67,27 +68,51 @@ public sealed class TunnelHostAndInviteGateTests
         }
     }
 
-    /// <summary>Verifies single-use invitations redeem exactly once and revocation invalidates the resulting guest session.</summary>
+    /// <summary>Verifies collaborator invitations stay reusable across sessions and restarts until explicitly revoked.</summary>
     /// <param name="cancellationToken">Test cancellation token.</param>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task InviteGate_SingleUseRedeemAndRevoke_EnforcesOneTimeUseAndRevocation(CancellationToken cancellationToken)
+    public async Task InviteGate_ReusablePersistenceAndRevoke_AllowsOngoingAccessUntilRevoked(CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        using var gate = new InviteGate();
+        var persistPath = Path.Combine(Path.GetTempPath(), $"prr-invites-{Guid.NewGuid():N}.json");
+        try
+        {
+            string secretToken;
+            string firstSession;
+            string inviteId;
 
-        var (record, secretToken) = gate.MintInvite("bob", TimeSpan.FromMinutes(InviteLifetimeMinutes));
+            using (var gate = new InviteGate(TimeProvider.System, persistPath))
+            {
+                var (record, raw) = gate.MintInvite("bob", lifetime: null);
+                inviteId = record.Id;
+                secretToken = raw;
 
-        var firstRedeem = gate.TryRedeemInvite(secretToken, out var sessionCookie, out var guestLabel);
-        var secondRedeem = gate.TryRedeemInvite(secretToken, out _, out _);
+                var firstOk = gate.TryRedeemInvite(secretToken, out var sessionOne, out var labelOne);
+                await Assert.That(firstOk).IsTrue();
+                await Assert.That(labelOne).IsEqualTo("bob");
+                firstSession = sessionOne!;
+            }
 
-        await Assert.That(firstRedeem).IsTrue();
-        await Assert.That(guestLabel).IsEqualTo("bob");
-        await Assert.That(secondRedeem).IsFalse();
-        await Assert.That(gate.TryValidateSession(sessionCookie, out _)).IsTrue();
+            using var reloadedGate = new InviteGate(TimeProvider.System, persistPath);
+            await Assert.That(reloadedGate.TryValidateSession(firstSession, out _)).IsTrue();
 
-        var revoked = gate.RevokeInvite(record.Id);
-        await Assert.That(revoked).IsTrue();
-        await Assert.That(gate.TryValidateSession(sessionCookie, out _)).IsFalse();
+            var secondOk = reloadedGate.TryRedeemInvite(secretToken, out var sessionTwo, out _);
+            await Assert.That(secondOk).IsTrue();
+            await Assert.That(reloadedGate.CurrentInvites[0].AccessCount).IsEqualTo(ExpectedMultiUseCount);
+
+            var revoked = reloadedGate.RevokeInvite(inviteId);
+            await Assert.That(revoked).IsTrue();
+            await Assert.That(reloadedGate.TryValidateSession(firstSession, out _)).IsFalse();
+            await Assert.That(reloadedGate.TryValidateSession(sessionTwo, out _)).IsFalse();
+            await Assert.That(reloadedGate.TryRedeemInvite(secretToken, out _, out _)).IsFalse();
+        }
+        finally
+        {
+            if (File.Exists(persistPath))
+            {
+                File.Delete(persistPath);
+            }
+        }
     }
 }

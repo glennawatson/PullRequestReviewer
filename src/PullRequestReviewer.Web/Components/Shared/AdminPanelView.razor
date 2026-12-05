@@ -109,60 +109,20 @@
                 </select>
             </div>
 
-            @if (ViewModel.TunnelKind == TunnelKind.Cloudflare)
+            @switch (ViewModel.TunnelKind)
             {
-                <div class="field">
-                    <label>Optional Cloudflare Named Tunnel Token (blank runs zero-account Quick Tunnel)</label>
-                    <input type="password" placeholder="eyJhIjoi..." @bind="ViewModel.CloudflareTunnelToken" />
-                </div>
-                <div class="field">
-                    <label>Public Base URL (when using a Named Tunnel)</label>
-                    <input type="text" placeholder="https://review.example.com" @bind="ViewModel.PublicBaseUrl" />
-                </div>
-            }
-            else if (ViewModel.TunnelKind == TunnelKind.Ngrok)
-            {
-                <div class="field">
-                    <label>Ngrok Auth Token</label>
-                    <input type="password" placeholder="ngrok authtoken" @bind="ViewModel.NgrokAuthToken" />
-                </div>
-                <div class="field">
-                    <label>Optional Persistent Domain</label>
-                    <input type="text" placeholder="your-name.ngrok-free.app" @bind="ViewModel.NgrokDomain" />
-                </div>
-                <div class="field">
-                    <label>Optional Edge OAuth Provider</label>
-                    <input type="text" placeholder="github, google, or microsoft" @bind="ViewModel.NgrokOAuthProvider" />
-                </div>
-            }
-            else if (ViewModel.TunnelKind == TunnelKind.DevTunnel)
-            {
-                <div class="field">
-                    <label>Dev Tunnel Access Mode</label>
-                    <select @bind="ViewModel.DevTunnelAuthMode">
-                        <option value="@DevTunnelAuthMode.AnonymousWithAppInvite">Anonymous tunnel + PullRequestReviewer Invite Cookie</option>
-                        <option value="@DevTunnelAuthMode.OwnerOAuthOnly">Signed-in DevTunnel Owner Only</option>
-                        <option value="@DevTunnelAuthMode.OrganizationOAuth">Microsoft Entra Organisation OAuth</option>
-                    </select>
-                </div>
-                <div class="row-inline">
-                    <input id="devtunnel-gh" type="checkbox" @bind="ViewModel.DevTunnelUseGitHubLogin" />
-                    <label for="devtunnel-gh">Login via GitHub (<span class="mono">devtunnel user login -g</span>)</label>
-                </div>
-                @if (ViewModel.DevTunnelAuthMode == DevTunnelAuthMode.OrganizationOAuth)
-                {
-                    <div class="field">
-                        <label>Organisation / Tenant ID</label>
-                        <input type="text" placeholder="Entra organisation or tenant ID" @bind="ViewModel.DevTunnelOrganization" />
-                    </div>
-                }
-            }
-            else if (ViewModel.TunnelKind == TunnelKind.Manual)
-            {
-                <div class="field">
-                    <label>External Public Base URL</label>
-                    <input type="text" placeholder="https://pr-review.example.com" @bind="ViewModel.PublicBaseUrl" />
-                </div>
+                case TunnelKind.Cloudflare:
+                    <CloudflareTunnelSubView ViewModel="ViewModel" />
+                    break;
+                case TunnelKind.Ngrok:
+                    <NgrokTunnelSubView ViewModel="ViewModel" />
+                    break;
+                case TunnelKind.DevTunnel:
+                    <DevTunnelSubView ViewModel="ViewModel" />
+                    break;
+                case TunnelKind.Manual:
+                    <ManualTunnelSubView ViewModel="ViewModel" />
+                    break;
             }
 
             <div class="row-inline" style="flex-wrap: wrap;">
@@ -184,32 +144,32 @@
 
         <section class="card">
             <div class="card-header">
-                <h2 class="card-title">Single-Use Guest Invites</h2>
+                <h2 class="card-title">Reusable Collaborator Invites</h2>
                 @if (ViewModel.Invites.Count > 0)
                 {
                     <button type="button" class="btn btn-danger" @onclick="OnRevokeAllInvitesClickedAsync">Revoke All</button>
                 }
             </div>
 
-            <p class="muted">Guests opening an invite link receive an HTTP-only session cookie to trigger reviews on allowed repositories. They cannot access Admin Mode.</p>
+            <p class="muted">Mint a link once per collaborator. Opening the link sets a long-lived session cookie, and the link remains reusable across sessions until you revoke it.</p>
 
             <div class="row-inline">
                 <div class="field" style="flex: 1;">
-                    <label for="invite-label">Guest Label</label>
+                    <label for="invite-label">Collaborator Label</label>
                     <input id="invite-label" type="text" @bind="ViewModel.InviteLabel" />
                 </div>
-                <div class="field" style="width: 120px;">
-                    <label for="invite-mins">Minutes</label>
-                    <input id="invite-mins" type="number" min="1" max="1440" @bind="ViewModel.InviteMinutes" />
+                <div class="field" style="width: 140px;">
+                    <label for="invite-days">Days (0 = no expiry)</label>
+                    <input id="invite-days" type="number" min="0" max="365" @bind="ViewModel.InviteDays" />
                 </div>
             </div>
 
-            <button type="button" class="btn btn-primary" @onclick="OnMintInviteClickedAsync">Mint Single-Use Invite URL</button>
+            <button type="button" class="btn btn-primary" @onclick="OnMintInviteClickedAsync">Mint Collaborator Link</button>
 
             @if (!string.IsNullOrWhiteSpace(ViewModel.LatestInviteUrl))
             {
                 <div class="field">
-                    <label>Shareable Single-Use Link (shown once)</label>
+                    <label>Shareable Collaborator Link</label>
                     <input type="text" readonly value="@ViewModel.LatestInviteUrl" class="mono" />
                 </div>
             }

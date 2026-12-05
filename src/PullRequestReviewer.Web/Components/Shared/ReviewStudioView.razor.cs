@@ -4,7 +4,6 @@
 
 using System.Diagnostics;
 using Microsoft.AspNetCore.Components;
-using PullRequestReviewer.Agents;
 using PullRequestReviewer.GitHub;
 using PullRequestReviewer.Web.ViewModels;
 
@@ -14,6 +13,11 @@ namespace PullRequestReviewer.Web.Components.Shared;
 [DebuggerDisplay("ReviewStudioView: Caller={CallerLabel}")]
 public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewStudioViewModel>
 {
+    /// <summary>Default placeholder text shown in the live terminal before a run starts.</summary>
+    private const string DefaultTerminalHint =
+        "Select a pull request and click 'Review Pull Request Now'. The coding agent checks out the PR into a temp folder, "
+        + "runs any dev tools it needs, posts its review with gh pr review, and cleans up.";
+
     /// <summary>Tracks whether the initial background repository sync has been triggered.</summary>
     private bool _initialSyncTriggered;
 
@@ -24,6 +28,12 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
     /// <summary>Gets or sets a value indicating whether the caller is the direct localhost owner.</summary>
     [Parameter]
     public bool IsLocalOwner { get; set; } = true;
+
+    /// <summary>Gets the terminal output text or default instructions.</summary>
+    protected string TerminalText =>
+        ViewModel is { LiveLogLines.Count: > 0 }
+            ? string.Join('\n', ViewModel.LiveLogLines)
+            : DefaultTerminalHint;
 
     /// <inheritdoc />
     protected override void OnParametersSet()
@@ -52,7 +62,7 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
 
     /// <summary>Executes <see cref="ReviewStudioViewModel.SyncRepositoriesCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnSyncClickedAsync()
+    protected async Task OnSyncClickedAsync()
     {
         if (ViewModel is not null)
         {
@@ -60,20 +70,10 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
         }
     }
 
-    /// <summary>Updates the active owner chip filter.</summary>
-    /// <param name="owner">Selected owner or <see langword="null"/>.</param>
-    private void OnOwnerSelected(string? owner)
-    {
-        if (ViewModel is not null)
-        {
-            ViewModel.SelectedOwner = owner;
-        }
-    }
-
     /// <summary>Executes <see cref="ReviewStudioViewModel.SelectRepositoryCommand"/>.</summary>
     /// <param name="repository">Selected repository.</param>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnRepositorySelectedAsync(GitHubRepository repository)
+    protected async Task OnRepositorySelectedAsync(GitHubRepository repository)
     {
         if (ViewModel is not null)
         {
@@ -81,46 +81,13 @@ public partial class ReviewStudioView : ReactiveInjectableComponentBase<ReviewSt
         }
     }
 
-    /// <summary>Executes <see cref="ReviewStudioViewModel.SelectPullRequestCommand"/>.</summary>
-    /// <param name="pullRequest">Selected pull request.</param>
-    /// <returns>A task representing command execution.</returns>
-    private async Task OnPullRequestSelectedAsync(GitHubPullRequest pullRequest)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.SelectPullRequestCommand.Execute(pullRequest);
-        }
-    }
-
     /// <summary>Executes <see cref="ReviewStudioViewModel.StartReviewCommand"/>.</summary>
     /// <returns>A task representing command execution.</returns>
-    private async Task OnStartReviewClickedAsync()
+    protected async Task OnStartReviewClickedAsync()
     {
         if (ViewModel is not null)
         {
             _ = await ViewModel.StartReviewCommand.Execute();
-        }
-    }
-
-    /// <summary>Executes <see cref="ReviewStudioViewModel.SelectRunCommand"/>.</summary>
-    /// <param name="run">Selected review run.</param>
-    /// <returns>A task representing command execution.</returns>
-    private async Task OnRunSelectedAsync(ReviewRun run)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.SelectRunCommand.Execute(run);
-        }
-    }
-
-    /// <summary>Executes <see cref="ReviewStudioViewModel.CancelReviewCommand"/>.</summary>
-    /// <param name="runId">Run identifier to cancel.</param>
-    /// <returns>A task representing command execution.</returns>
-    private async Task OnCancelRunAsync(string runId)
-    {
-        if (ViewModel is not null)
-        {
-            _ = await ViewModel.CancelReviewCommand.Execute(runId);
         }
     }
 }

@@ -8,10 +8,6 @@ using System.Text.Json.Serialization;
 namespace PullRequestReviewer.GitHub;
 
 /// <summary>Represents a GitHub user or organisation owner.</summary>
+/// <param name="Login">GitHub account login.</param>
 [DebuggerDisplay("GitHubUser: {Login}")]
-public sealed record GitHubUser
-{
-    /// <summary>Gets the GitHub account login.</summary>
-    [JsonPropertyName("login")]
-    public string Login { get; init; } = string.Empty;
-}
+public sealed record GitHubUser([property: JsonPropertyName("login")] string Login);

@@ -1,0 +1,21 @@
+@inherits ReactiveComponentBase<ReviewStudioViewModel>
+
+@if (ViewModel is { AllowedOwners.Count: > 0 })
+{
+    <div class="chips">
+        <OwnerFilterChip Owner="@null"
+                         Selected="@(ViewModel.SelectedOwner is null)"
+                         OnSelected="SelectOwner" />
+        @foreach (var owner in ViewModel.AllowedOwners)
+        {
+            <OwnerFilterChip Owner="@owner"
+                             Selected="@string.Equals(ViewModel.SelectedOwner, owner, StringComparison.OrdinalIgnoreCase)"
+                             OnSelected="SelectOwner" />
+        }
+    </div>
+}
+
+@if (ViewModel is { AllowedOwners.Count: 0 } && IsLocalOwner)
+{
+    <p class="muted">No GitHub owners configured yet. Add your org or username in <a href="/admin">Admin Mode</a>.</p>
+}

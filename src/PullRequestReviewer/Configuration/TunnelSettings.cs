@@ -7,45 +7,39 @@ using System.Diagnostics;
 namespace PullRequestReviewer.Configuration;
 
 /// <summary>Configures optional tunnel providers, tokens and OAuth options.</summary>
+/// <param name="Provider">Selected tunnel provider.</param>
+/// <param name="PublicBaseUrl">Optional public base URL when running <see cref="TunnelKind.Manual"/> or a named domain.</param>
+/// <param name="CloudflareTunnelToken">Optional Cloudflare Named Tunnel token (blank runs a zero-account Quick Tunnel).</param>
+/// <param name="CloudflareAllowedEmails">Optional email allow-list passed to Cloudflare Quick Tunnels (<c>--allowed-mail</c>).</param>
+/// <param name="NgrokAuthToken">Optional Ngrok auth token saved via <c>ngrok config add-authtoken</c>.</param>
+/// <param name="NgrokDomain">Optional persistent Ngrok domain.</param>
+/// <param name="NgrokOAuthProvider">Optional OAuth provider enforced at the Ngrok edge.</param>
+/// <param name="DevTunnelAuth">Microsoft Dev Tunnels access mode.</param>
+/// <param name="DevTunnelOrganization">Entra organisation identifier when <paramref name="DevTunnelAuth"/> is <see cref="DevTunnelAuthMode.OrganizationOAuth"/>.</param>
+/// <param name="DevTunnelUseGitHubLogin"><see langword="true"/> to authenticate <c>devtunnel user login</c> with GitHub (<c>-g</c>).</param>
 [DebuggerDisplay("TunnelSettings: {Provider}")]
-public sealed record TunnelSettings
+public sealed record TunnelSettings(
+    TunnelKind Provider,
+    string? PublicBaseUrl,
+    string? CloudflareTunnelToken,
+    IReadOnlyList<string> CloudflareAllowedEmails,
+    string? NgrokAuthToken,
+    string? NgrokDomain,
+    string? NgrokOAuthProvider,
+    DevTunnelAuthMode DevTunnelAuth,
+    string? DevTunnelOrganization,
+    bool DevTunnelUseGitHubLogin)
 {
-    /// <summary>Default invite link validity in minutes.</summary>
-    private const int DefaultInviteMinutesValue = 30;
-
-    /// <summary>Gets the default invite link validity in minutes.</summary>
-    public static int DefaultInviteMinutes => DefaultInviteMinutesValue;
-
-    /// <summary>Gets the selected tunnel provider.</summary>
-    public TunnelKind Provider { get; init; } = TunnelKind.Cloudflare;
-
-    /// <summary>Gets an optional public base URL when running <see cref="TunnelKind.Manual"/> or a named domain.</summary>
-    public string? PublicBaseUrl { get; init; }
-
-    /// <summary>Gets an optional Cloudflare Named Tunnel token (when blank, Cloudflare runs a zero-account Quick Tunnel).</summary>
-    public string? CloudflareTunnelToken { get; init; }
-
-    /// <summary>Gets an optional email allow-list passed to Cloudflare Quick Tunnels (<c>--allowed-mail</c>).</summary>
-    public IReadOnlyList<string> CloudflareAllowedEmails { get; init; } = [];
-
-    /// <summary>Gets an optional ngrok auth token saved via <c>ngrok config add-authtoken</c>.</summary>
-    public string? NgrokAuthToken { get; init; }
-
-    /// <summary>Gets an optional persistent ngrok domain (for example <c>your-name.ngrok-free.dev</c>).</summary>
-    public string? NgrokDomain { get; init; }
-
-    /// <summary>Gets an optional OAuth provider enforced at the ngrok edge (for example <c>github</c> or <c>microsoft</c>).</summary>
-    public string? NgrokOAuthProvider { get; init; }
-
-    /// <summary>Gets the Microsoft Dev Tunnels access mode.</summary>
-    public DevTunnelAuthMode DevTunnelAuth { get; init; } = DevTunnelAuthMode.AnonymousWithAppInvite;
-
-    /// <summary>Gets the Entra organisation identifier when <see cref="DevTunnelAuth"/> is <see cref="DevTunnelAuthMode.OrganizationOAuth"/>.</summary>
-    public string? DevTunnelOrganization { get; init; }
-
-    /// <summary>Gets a value indicating whether <c>devtunnel user login</c> uses GitHub (<c>-g</c>) instead of Microsoft Entra.</summary>
-    public bool DevTunnelUseGitHubLogin { get; init; } = true;
-
-    /// <summary>Gets the default expiry in minutes for minted single-use share links.</summary>
-    public int InviteExpiryMinutes { get; init; } = DefaultInviteMinutesValue;
+    /// <summary>Gets the default <see cref="TunnelSettings"/> instance.</summary>
+    public static TunnelSettings Default { get; } = new(
+        TunnelKind.Cloudflare,
+        PublicBaseUrl: null,
+        CloudflareTunnelToken: null,
+        CloudflareAllowedEmails: [],
+        NgrokAuthToken: null,
+        NgrokDomain: null,
+        NgrokOAuthProvider: null,
+        DevTunnelAuthMode.AnonymousWithAppInvite,
+        DevTunnelOrganization: null,
+        DevTunnelUseGitHubLogin: true);
 }

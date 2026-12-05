@@ -13,19 +13,3 @@
         <span class="muted">@Repository.Description</span>
     }
 </button>
-
-@code {
-    /// <summary>Gets or sets the repository represented by this row.</summary>
-    [Parameter]
-    public required GitHubRepository Repository { get; set; }
-
-    /// <summary>Gets or sets a value indicating whether this repository is selected.</summary>
-    [Parameter]
-    public bool Selected { get; set; }
-
-    /// <summary>Gets or sets the selection callback.</summary>
-    [Parameter]
-    public EventCallback<GitHubRepository> OnSelect { get; set; }
-
-    private Task HandleClickAsync() => OnSelect.InvokeAsync(Repository);
-}

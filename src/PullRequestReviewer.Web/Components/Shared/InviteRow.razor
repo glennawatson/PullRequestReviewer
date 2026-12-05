@@ -1,21 +1,7 @@
 <div class="kv-row">
     <div>
         <div><strong>@Invite.Label</strong> <span class="muted mono">(@Invite.Id)</span></div>
-        <div class="muted">
-            Expires @Invite.ExpiresAt.ToLocalTime().ToString("HH:mm:ss") · @(Invite.Redeemed ? "Redeemed" : "Unredeemed")
-        </div>
+        <div class="muted">@SummaryText</div>
     </div>
     <button type="button" class="btn btn-danger" @onclick="HandleRevokeAsync">Revoke</button>
 </div>
-
-@code {
-    /// <summary>Gets or sets the invitation record.</summary>
-    [Parameter]
-    public required InviteRecord Invite { get; set; }
-
-    /// <summary>Gets or sets the revocation callback.</summary>
-    [Parameter]
-    public EventCallback<string> OnRevoke { get; set; }
-
-    private Task HandleRevokeAsync() => OnRevoke.InvokeAsync(Invite.Id);
-}

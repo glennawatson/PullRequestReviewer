@@ -32,7 +32,7 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     /// <summary>Tunnel host managing provider sessions and CLI logins.</summary>
     private readonly TunnelHost _tunnelHost;
 
-    /// <summary>Invite gate minting and revoking guest links.</summary>
+    /// <summary>Invite gate minting and revoking collaborator links.</summary>
     private readonly InviteGate _inviteGate;
 
     /// <summary>View model subscriptions.</summary>
@@ -118,7 +118,7 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
 
     /// <summary>Gets or sets the per-review timeout in minutes.</summary>
     [Reactive]
-    public partial int AgentTimeoutMinutes { get; set; } = 30;
+    public partial int AgentTimeoutMinutes { get; set; } = AgentSettings.DefaultTimeoutMinutes;
 
     /// <summary>Gets or sets a value indicating whether the selected coding agent binary is detected on disk.</summary>
     [Reactive]
@@ -176,19 +176,19 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     [Reactive]
     public partial IReadOnlyList<string> TunnelLogLines { get; set; } = [];
 
-    /// <summary>Gets or sets active and redeemed invitations.</summary>
+    /// <summary>Gets or sets active collaborator invitations.</summary>
     [Reactive]
     public partial IReadOnlyList<InviteRecord> Invites { get; set; } = [];
 
-    /// <summary>Gets or sets the guest label for a newly minted invite.</summary>
+    /// <summary>Gets or sets the collaborator label for a newly minted invite.</summary>
     [Reactive]
     public partial string InviteLabel { get; set; } = "teammate";
 
-    /// <summary>Gets or sets the validity window in minutes for a newly minted invite.</summary>
+    /// <summary>Gets or sets optional expiration in days (<c>0</c> keeps the link active until revoked).</summary>
     [Reactive]
-    public partial int InviteMinutes { get; set; } = TunnelSettings.DefaultInviteMinutes;
+    public partial int InviteDays { get; set; }
 
-    /// <summary>Gets or sets the most recently minted single-use invite URL.</summary>
+    /// <summary>Gets or sets the most recently minted collaborator invite URL.</summary>
     [Reactive]
     public partial string? LatestInviteUrl { get; set; }
 
@@ -224,13 +224,13 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     /// <summary>Gets the command stopping the active tunnel session.</summary>
     public ReactiveCommand<RxVoid, TunnelStatus> StopSharingCommand { get; private set; } = null!;
 
-    /// <summary>Gets the command minting a new single-use invite link.</summary>
+    /// <summary>Gets the command minting a new reusable collaborator invite link.</summary>
     public ReactiveCommand<RxVoid, string> MintInviteCommand { get; private set; } = null!;
 
     /// <summary>Gets the command revoking a single invite by ID.</summary>
     public ReactiveCommand<string, bool> RevokeInviteCommand { get; private set; } = null!;
 
-    /// <summary>Gets the command revoking all invites and guest sessions.</summary>
+    /// <summary>Gets the command revoking all invites and collaborator sessions.</summary>
     public ReactiveCommand<RxVoid, RxVoid> RevokeAllInvitesCommand { get; private set; } = null!;
 
     /// <summary>Creates and wires an <see cref="AdminViewModel"/> instance.</summary>
@@ -259,37 +259,30 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
     }
 
     /// <summary>Builds an immutable <see cref="ReviewerSettings"/> snapshot from the current form fields.</summary>
-    /// <returns>Constructed settings record.</returns>
+    /// <returns>Constructed positional settings record.</returns>
     public ReviewerSettings BuildSettingsSnapshot() =>
-        new()
-        {
-            AllowedOwners = [.. AllowedOwners],
-            LocalLocations = [.. LocalLocations],
-            GitHubToken = NullIfBlank(GitHubToken),
-            ListenPort = ListenPort > 0 ? ListenPort : ReviewerSettings.DefaultListenPort,
-            Agent = new()
-            {
-                Kind = AgentKind,
-                Model = NullIfBlank(AgentModel),
-                ExecutablePath = NullIfBlank(AgentExecutablePath),
-                ExtraArguments = SplitTokens(AgentExtraArgsText, ' '),
-                TimeoutMinutes = Math.Max(1, AgentTimeoutMinutes),
-            },
-            Tunnel = new()
-            {
-                Provider = TunnelKind,
-                PublicBaseUrl = NullIfBlank(PublicBaseUrl),
-                CloudflareTunnelToken = NullIfBlank(CloudflareTunnelToken),
-                CloudflareAllowedEmails = SplitTokens(CloudflareAllowedEmailsText, ','),
-                NgrokAuthToken = NullIfBlank(NgrokAuthToken),
-                NgrokDomain = NullIfBlank(NgrokDomain),
-                NgrokOAuthProvider = NullIfBlank(NgrokOAuthProvider),
-                DevTunnelAuth = DevTunnelAuthMode,
-                DevTunnelOrganization = NullIfBlank(DevTunnelOrganization),
-                DevTunnelUseGitHubLogin = DevTunnelUseGitHubLogin,
-                InviteExpiryMinutes = Math.Max(1, InviteMinutes),
-            },
-        };
+        new(
+            AllowedOwners: [.. AllowedOwners],
+            LocalLocations: [.. LocalLocations],
+            GitHubToken: NullIfBlank(GitHubToken),
+            ListenPort: ListenPort > 0 ? ListenPort : ReviewerSettings.DefaultListenPort,
+            Agent: new(
+                AgentKind,
+                NullIfBlank(AgentExecutablePath),
+                NullIfBlank(AgentModel),
+                SplitTokens(AgentExtraArgsText, ' '),
+                Math.Max(1, AgentTimeoutMinutes)),
+            Tunnel: new(
+                TunnelKind,
+                NullIfBlank(PublicBaseUrl),
+                NullIfBlank(CloudflareTunnelToken),
+                SplitTokens(CloudflareAllowedEmailsText, ','),
+                NullIfBlank(NgrokAuthToken),
+                NullIfBlank(NgrokDomain),
+                NullIfBlank(NgrokOAuthProvider),
+                DevTunnelAuthMode,
+                NullIfBlank(DevTunnelOrganization),
+                DevTunnelUseGitHubLogin));
 
     /// <inheritdoc />
     public void Dispose()
@@ -334,7 +327,7 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
         {
             _inviteGate.RevokeAll();
             LatestInviteUrl = null;
-            StatusMessage = "Revoked all invitations and guest sessions.";
+            StatusMessage = "Revoked all collaborator invitations and active sessions.";
         });
 
         RegisterCommandsForDisposal();
@@ -349,7 +342,7 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
                 static (kind, exe) => (Kind: kind, Exe: exe))
             .Subscribe(pair => IsSelectedAgentInstalled = _dispatcher.IsAgentInstalled(
                 pair.Kind,
-                new() { Kind = pair.Kind, ExecutablePath = NullIfBlank(pair.Exe) })));
+                AgentSettings.Default with { Kind = pair.Kind, ExecutablePath = NullIfBlank(pair.Exe) })));
     }
 
     /// <summary>Tracks all commands inside <see cref="_subscriptions"/>.</summary>
@@ -405,7 +398,6 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
         DevTunnelAuthMode = tunnel.DevTunnelAuth;
         DevTunnelOrganization = tunnel.DevTunnelOrganization ?? string.Empty;
         DevTunnelUseGitHubLogin = tunnel.DevTunnelUseGitHubLogin;
-        InviteMinutes = tunnel.InviteExpiryMinutes;
     }
 
     /// <summary>Adds <see cref="NewOwner"/> if non-empty and not already listed.</summary>
@@ -554,15 +546,16 @@ public sealed partial class AdminViewModel : ReactiveObject, IDisposable
         return closed;
     }
 
-    /// <summary>Mints a single-use invite URL using the active tunnel or configured public URL.</summary>
-    /// <returns>Minted single-use invite URL.</returns>
+    /// <summary>Mints a reusable collaborator invite URL using the active tunnel or configured public URL.</summary>
+    /// <returns>Minted collaborator invite URL.</returns>
     private string MintInviteCore()
     {
-        var (_, secretToken) = _inviteGate.MintInvite(InviteLabel, TimeSpan.FromMinutes(Math.Max(1, InviteMinutes)));
+        TimeSpan? lifetime = InviteDays > 0 ? TimeSpan.FromDays(InviteDays) : null;
+        var (_, secretToken) = _inviteGate.MintInvite(InviteLabel, lifetime);
         var url = RequestAccessHelpers.BuildInviteUrl(_tunnelHost.Current, _settingsStore.Current, secretToken);
         LatestInviteUrl = url;
         IsError = false;
-        StatusMessage = "Minted single-use invite link. Copy and send it to your reviewer.";
+        StatusMessage = "Minted reusable collaborator link. Share it once; it stays valid until you revoke it.";
         return url;
     }
 

@@ -1,0 +1,19 @@
+@inherits ReactiveComponentBase<ReviewStudioViewModel>
+
+@if (ViewModel is { Runs.Count: 0 })
+{
+    <p class="muted">No review runs started in this session yet.</p>
+}
+
+@if (ViewModel is { Runs.Count: > 0 })
+{
+    <div class="list-scroll" style="max-height: 220px;">
+        @foreach (var run in ViewModel.Runs)
+        {
+            <ReviewRunRow Run="run"
+                          Selected="@(ViewModel.SelectedRun?.Id == run.Id)"
+                          OnSelect="SelectRunAsync"
+                          OnCancel="CancelRunAsync" />
+        }
+    </div>
+}

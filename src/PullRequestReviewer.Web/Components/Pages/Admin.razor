@@ -7,31 +7,8 @@
 {
     <AdminPanelView />
 }
-else
+
+@if (!_isOwner)
 {
-    <section class="card">
-        <h1 class="card-title">Local Owner Only</h1>
-        <p class="muted">Admin Mode is only accessible directly from localhost on the host machine.</p>
-    </section>
-}
-
-@code {
-    private bool _isOwner;
-
-    /// <summary>Gets or sets the cascading authentication state.</summary>
-    [CascadingParameter]
-    public Task<AuthenticationState>? AuthStateTask { get; set; }
-
-    /// <inheritdoc />
-    protected override async Task OnParametersSetAsync()
-    {
-        if (AuthStateTask is null)
-        {
-            return;
-        }
-
-        var state = await AuthStateTask;
-        var role = state.User.FindFirst(RequestAccessHelpers.RoleClaimType)?.Value;
-        _isOwner = string.Equals(role, RequestAccessHelpers.OwnerRoleValue, StringComparison.Ordinal);
-    }
+    <AdminAccessDeniedView />
 }

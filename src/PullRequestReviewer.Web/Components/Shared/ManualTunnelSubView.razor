@@ -1,0 +1,9 @@
+@inherits ReactiveComponentBase<AdminViewModel>
+
+@if (ViewModel is not null)
+{
+    <div class="field">
+        <label>External Public Base URL</label>
+        <input type="text" placeholder="https://pr-review.example.com" @bind="ViewModel.PublicBaseUrl" />
+    </div>
+}

@@ -8,38 +8,21 @@ using System.Text.Json.Serialization;
 namespace PullRequestReviewer.GitHub;
 
 /// <summary>Represents an open pull request on GitHub.</summary>
+/// <param name="Number">Pull request number.</param>
+/// <param name="Title">Pull request title.</param>
+/// <param name="IsDraft">Whether the pull request is marked as a draft.</param>
+/// <param name="User">Pull request author.</param>
+/// <param name="HtmlUrl">Optional browser URL of the pull request.</param>
+/// <param name="UpdatedAt">Timestamp when the pull request was last updated.</param>
+/// <param name="Head">Head branch reference.</param>
+/// <param name="Base">Base branch reference.</param>
 [DebuggerDisplay("GitHubPullRequest: #{Number} {Title}")]
-public sealed record GitHubPullRequest
-{
-    /// <summary>Gets the pull request number.</summary>
-    [JsonPropertyName("number")]
-    public int Number { get; init; }
-
-    /// <summary>Gets the pull request title.</summary>
-    [JsonPropertyName("title")]
-    public string Title { get; init; } = string.Empty;
-
-    /// <summary>Gets a value indicating whether the pull request is marked as a draft.</summary>
-    [JsonPropertyName("draft")]
-    public bool IsDraft { get; init; }
-
-    /// <summary>Gets the pull request author.</summary>
-    [JsonPropertyName("user")]
-    public GitHubUser User { get; init; } = new();
-
-    /// <summary>Gets the browser URL of the pull request.</summary>
-    [JsonPropertyName("html_url")]
-    public string HtmlUrl { get; init; } = string.Empty;
-
-    /// <summary>Gets the timestamp when the pull request was last updated.</summary>
-    [JsonPropertyName("updated_at")]
-    public DateTimeOffset? UpdatedAt { get; init; }
-
-    /// <summary>Gets the head branch reference.</summary>
-    [JsonPropertyName("head")]
-    public GitHubBranch Head { get; init; } = new();
-
-    /// <summary>Gets the base branch reference.</summary>
-    [JsonPropertyName("base")]
-    public GitHubBranch Base { get; init; } = new();
-}
+public sealed record GitHubPullRequest(
+    [property: JsonPropertyName("number")] int Number,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("draft")] bool IsDraft,
+    [property: JsonPropertyName("user")] GitHubUser User,
+    [property: JsonPropertyName("html_url")] string? HtmlUrl,
+    [property: JsonPropertyName("updated_at")] DateTimeOffset? UpdatedAt,
+    [property: JsonPropertyName("head")] GitHubBranch Head,
+    [property: JsonPropertyName("base")] GitHubBranch Base);

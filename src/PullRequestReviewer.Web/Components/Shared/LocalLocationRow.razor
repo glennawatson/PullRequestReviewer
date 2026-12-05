@@ -5,15 +5,3 @@
     </div>
     <button type="button" class="btn btn-danger" @onclick="HandleRemoveAsync">Remove</button>
 </div>
-
-@code {
-    /// <summary>Gets or sets the local folder mapping.</summary>
-    [Parameter]
-    public required LocalRepoLocation Location { get; set; }
-
-    /// <summary>Gets or sets the callback invoked when removed.</summary>
-    [Parameter]
-    public EventCallback<LocalRepoLocation> OnRemove { get; set; }
-
-    private Task HandleRemoveAsync() => OnRemove.InvokeAsync(Location);
-}

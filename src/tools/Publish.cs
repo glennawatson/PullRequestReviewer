@@ -32,7 +32,13 @@ internal static class Publish
             return InvalidArgsExitCode;
         }
 
-        var rid = arguments[0].Trim();
+        var rid = TryResolveSupportedRid(arguments[0]);
+        if (rid is null)
+        {
+            await Console.Error.WriteLineAsync("Unsupported RID. Expected linux-x64, linux-arm64, win-x64, win-arm64, osx-x64, or osx-arm64.").ConfigureAwait(false);
+            return InvalidArgsExitCode;
+        }
+
         var repoRoot = ResolveRepoRoot();
         var webProject = Path.Combine(repoRoot, "src", "PullRequestReviewer.Web", "PullRequestReviewer.Web.csproj");
         var publishDir = Path.Combine(repoRoot, "artifacts", "publish", rid);
@@ -52,6 +58,21 @@ internal static class Publish
         await Console.Out.WriteLineAsync($"Packaged {archivePath}").ConfigureAwait(false);
         return 0;
     }
+
+    /// <summary>Maps a user-supplied RID argument to a validated constant runtime identifier.</summary>
+    /// <param name="rawRid">Raw CLI argument.</param>
+    /// <returns>Canonical RID literal, or <see langword="null"/> when unsupported.</returns>
+    private static string? TryResolveSupportedRid(string rawRid) =>
+        rawRid.Trim().ToLowerInvariant() switch
+        {
+            "linux-x64" => "linux-x64",
+            "linux-arm64" => "linux-arm64",
+            "win-x64" => "win-x64",
+            "win-arm64" => "win-arm64",
+            "osx-x64" => "osx-x64",
+            "osx-arm64" => "osx-arm64",
+            _ => null,
+        };
 
     /// <summary>Resolves the repository root from the current directory chain.</summary>
     /// <returns>Repository root directory.</returns>

@@ -1,0 +1,11 @@
+@if (Status.IsOpen)
+{
+    <span class="badge badge-live">
+        Shared: @(Status.PublicUri?.ToString() ?? Status.Provider.ToString())
+    </span>
+}
+
+@if (!Status.IsOpen)
+{
+    <span class="badge">Localhost Only</span>
+}

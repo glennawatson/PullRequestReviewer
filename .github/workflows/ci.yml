@@ -37,19 +37,7 @@ jobs:
       dotnetVersions: |
         11.x
         10.x
-  macos-changes:
-    name: Check for macOS changes
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      required: ${{ steps.changes.outputs.macos }}
-    steps:
-      - name: Check for changes affecting macOS
-        id: changes
-        uses: glennawatson/actions-common/.github/actions/detect-changes@4163d14e04b89a20a15654f746828779d06cd000 # main
-        with:
-          detect-macos: 'true'
-  # The shared build covers x64 Linux, Windows and macOS. These runners cover the other architectures.
+  # The shared build covers x64 Linux, Windows and macOS. These runners cover ARM64 Linux and Windows.
   build-arm:
     name: Build and test
     strategy:
@@ -59,26 +47,6 @@ jobs:
     uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@4163d14e04b89a20a15654f746828779d06cd000 # main
     with:
       runner: ${{ matrix.runner }}
-      srcFolder: 'src'
-      solutionFile: PullRequestReviewer.slnx
-      minverTagPrefix: ''
-      testTimeout: '30m'
-      dotnetVersions: |
-        11.x
-        10.x
-  build-macos-intel:
-    name: Build and test
-    needs: macos-changes
-    if: ${{ !cancelled() }}
-    strategy:
-      fail-fast: false
-      matrix:
-        runner: [macos-15-intel]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@4163d14e04b89a20a15654f746828779d06cd000 # main
-    with:
-      runner: ${{ matrix.runner }}
-      # If change detection fails, require the full macOS checks.
-      enabled: ${{ needs.macos-changes.outputs.required != 'false' }}
       srcFolder: 'src'
       solutionFile: PullRequestReviewer.slnx
       minverTagPrefix: ''
@@ -113,13 +81,13 @@ jobs:
         with:
           persist-credentials: false
       - name: Build container image
-        run: docker build --file Containerfile --tag pull-request-reviewer:ci .
+        run: docker build --file Dockerfile --tag pull-request-reviewer:ci .
   # The branch ruleset requires only this check. It waits for every other job and fails when any of them
   # failed or was cancelled, so skipped jobs and matrix legs count correctly and a new job needs no ruleset change.
   ci-result:
     name: ci-result
     if: always()
-    needs: [build, macos-changes, build-arm, build-macos-intel, publish-bundle, container-build]
+    needs: [build, build-arm, publish-bundle, container-build]
     runs-on: ubuntu-latest
     permissions: {}
     steps:

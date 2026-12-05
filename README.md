@@ -60,11 +60,11 @@ using PullRequestReviewer.GitHub;
 
 var runner = new SystemProcessRunner();
 using var settingsStore = new ReviewerSettingsStore(
-    new ReviewerSettings
+    ReviewerSettings.Default with
     {
         AllowedOwners = ["reactiveui", "glennawatson"],
         LocalLocations = [new("glennawatson", "/home/you/source/glennawatson")],
-        Agent = new AgentSettings { Kind = AgentKind.ClaudeCode },
+        Agent = AgentSettings.Default with { Kind = AgentKind.ClaudeCode },
     },
     filePath: null);
 
@@ -87,9 +87,9 @@ await run.Completion;
 `PullRequestReviewer.Web` is built on `ReactiveUI`, `ReactiveUI.Blazor`, `ReactiveUI.Primitives`, `ReactiveUI.SourceGenerators` and `ReactiveUI.Binding`:
 
 - **Review Studio (`/`).** Debounced repository typeahead (`CreateTypeaheadStream` with prefix, substring and camelCase initials such as `hpl` for `HyperPDFLibrary`), open pull request list, direct `owner/repo#42` or GitHub PR URL input, `ReactiveCommand` actions, and live streaming terminal output.
-- **Admin Mode (`/admin`, localhost owner only).** Manage allowed GitHub organisations and personal usernames, map local checkout folders, choose the coding CLI and model, authorize tunnel CLIs, start or stop external sharing, and mint or revoke single-use guest invite links.
+- **Admin Mode (`/admin`, localhost owner only).** Manage allowed GitHub organisations and personal usernames, map local checkout folders, choose the coding CLI and model, authorize tunnel CLIs, start or stop external sharing, and mint or revoke reusable collaborator invite links.
 - **Tunnel providers (`ITunnelProvider`).** Built-in providers cover Cloudflare Quick and Named Tunnels (`cloudflared`), Ngrok persistent free domains and OAuth (`ngrok`), Microsoft Dev Tunnels (`devtunnel`), Tailscale Serve and Funnel (`tailscale`), and manual external reverse proxies.
-- **Localhost vs tunnel isolation.** Direct loopback connections get full Review Studio and Admin Mode access. Tunneled requests carrying forwarding headers (`Cf-Connecting-Ip`, `X-Forwarded-*`, `Forwarded`, `X-Tunnel-Authorization`) must redeem a single-use SHA-256 hashed invite link (`/invite/prr_...`) for an HTTP-only session cookie and can never open `/admin` or `/api/admin/*`.
+- **Localhost vs tunnel isolation.** Direct loopback connections get full Review Studio and Admin Mode access. Tunneled requests carrying forwarding headers (`Cf-Connecting-Ip`, `X-Forwarded-*`, `Forwarded`, `X-Tunnel-Authorization`) sign in once via a reusable SHA-256 hashed collaborator link (`/invite/prr_...`) to store a long-lived HTTP-only session cookie (`prr_session`) or pass `Authorization: Bearer prr_...`, and can never open `/admin` or `/api/admin/*`.
 
 ## Run in a container
 

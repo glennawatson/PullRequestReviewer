@@ -121,13 +121,15 @@ public sealed class PullRequestReviewDispatcher : IDisposable
     /// <param name="target">Pull request to review.</param>
     /// <param name="triggeredBy">Caller label.</param>
     /// <returns>Started <see cref="ReviewRun"/> with live <see cref="ReviewRun.OutputLines"/> and <see cref="ReviewRun.StatusChanged"/> observables.</returns>
+    /// <exception cref="ArgumentException">Thrown when <paramref name="target"/> contains invalid GitHub identifiers.</exception>
+    /// <exception cref="ArgumentOutOfRangeException">Thrown when <see cref="PullRequestTarget.PullNumber"/> is not positive.</exception>
     /// <exception cref="UnauthorizedAccessException">Thrown when <paramref name="target"/> belongs to an unconfigured owner.</exception>
     /// <exception cref="InvalidOperationException">Thrown when no <see cref="ICodingAgent"/> is registered for the configured kind.</exception>
     public ReviewRun Dispatch(PullRequestTarget target, string triggeredBy)
     {
         ObjectDisposedException.ThrowIf(Volatile.Read(ref _disposed) != 0, this);
         ArgumentNullException.ThrowIfNull(target);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(target.PullNumber);
+        target.EnsureValid();
         ArgumentException.ThrowIfNullOrWhiteSpace(triggeredBy);
 
         var settings = _settingsStore.Current;

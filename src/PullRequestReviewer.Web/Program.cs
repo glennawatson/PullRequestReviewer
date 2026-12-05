@@ -19,7 +19,11 @@ using Splat.Microsoft.Extensions.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
 
-Program.ConfigureHost(builder);
+using var settingsStore = new ReviewerSettingsStore();
+
+using var inviteGate = new InviteGate(TimeProvider.System, ReviewerSettingsStore.GetDefaultInvitesPath());
+
+Program.ConfigureHost(builder, settingsStore, inviteGate);
 
 var app = builder.Build();
 
@@ -36,11 +40,13 @@ public sealed partial class Program
 
     /// <summary>Configures Kestrel listen URLs, DI services, and ReactiveUI Blazor integration.</summary>
     /// <param name="builder">Web application builder.</param>
-    internal static void ConfigureHost(WebApplicationBuilder builder)
+    /// <param name="settingsStore">Settings store instance.</param>
+    /// <param name="inviteGate">Collaborator invite gate instance.</param>
+    internal static void ConfigureHost(
+        WebApplicationBuilder builder,
+        ReviewerSettingsStore settingsStore,
+        InviteGate inviteGate)
     {
-        var settingsFileOverride = builder.Configuration["SettingsFile"];
-        var settingsStore = new ReviewerSettingsStore(seed: null, settingsFileOverride);
-
         if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("ASPNETCORE_URLS"))
             && string.IsNullOrWhiteSpace(builder.Configuration["urls"]))
         {
@@ -55,7 +61,7 @@ public sealed partial class Program
 
         _ = builder.Services.AddRazorComponents().AddInteractiveServerComponents();
         _ = builder.Services.AddCascadingAuthenticationState();
-        RegisterReviewerServices(builder.Services, settingsStore);
+        RegisterReviewerServices(builder.Services, settingsStore, inviteGate);
 
         builder.Services.UseMicrosoftDependencyResolver();
 
@@ -85,12 +91,16 @@ public sealed partial class Program
     /// <summary>Registers core singletons and scoped ReactiveUI view models.</summary>
     /// <param name="services">Service collection.</param>
     /// <param name="settingsStore">Loaded settings store.</param>
-    private static void RegisterReviewerServices(IServiceCollection services, ReviewerSettingsStore settingsStore)
+    /// <param name="inviteGate">Loaded invite gate.</param>
+    private static void RegisterReviewerServices(
+        IServiceCollection services,
+        ReviewerSettingsStore settingsStore,
+        InviteGate inviteGate)
     {
         _ = services.AddSingleton(TimeProvider.System);
         _ = services.AddSingleton(settingsStore);
+        _ = services.AddSingleton(inviteGate);
         _ = services.AddSingleton<IProcessRunner, SystemProcessRunner>();
-        _ = services.AddSingleton<InviteGate>();
         _ = services.AddSingleton<ICodingAgent, ClaudeCodeAgent>();
         _ = services.AddSingleton<ICodingAgent, CodexAgent>();
         _ = services.AddSingleton<ICodingAgent, AntigravityAgent>();

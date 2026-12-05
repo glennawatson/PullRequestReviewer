@@ -7,7 +7,6 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.TestHost;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
 using PullRequestReviewer.Agents;
@@ -35,11 +34,8 @@ public sealed class ReactiveViewModelsAndWebAuthTests
     /// <summary>Pull request number used in shorthand view model tests.</summary>
     private const int ShorthandPullNumber = 77;
 
-    /// <summary>Pull request number used in tunneled guest API tests.</summary>
+    /// <summary>Pull request number used in tunneled collaborator API tests.</summary>
     private const int GuestPullNumber = 12;
-
-    /// <summary>Invite lifetime in minutes for web pipeline tests.</summary>
-    private const int GuestInviteMinutes = 15;
 
     /// <summary>Verifies <see cref="ReviewStudioViewModel"/> parses shorthand reactively and streams command output.</summary>
     /// <param name="cancellationToken">Test cancellation token.</param>
@@ -62,9 +58,14 @@ public sealed class ReactiveViewModelsAndWebAuthTests
                 },
                 []);
 
-            using var store = new ReviewerSettingsStore(
-                new() { AllowedOwners = [AllowedOrg], GitHubToken = "tok", Agent = new() { Kind = AgentKind.Codex } },
-                tempConfig);
+            var seed = ReviewerSettings.Default with
+            {
+                AllowedOwners = [AllowedOrg],
+                GitHubToken = "tok",
+                Agent = AgentSettings.Default with { Kind = AgentKind.Codex },
+            };
+
+            using var store = new ReviewerSettingsStore(seed, tempConfig);
             using var handler = new StubHttpMessageHandler(static _ => (HttpStatusCode.OK, "[]"));
             var (api, httpClient) = GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"));
             using var ownedClient = httpClient;
@@ -109,7 +110,7 @@ public sealed class ReactiveViewModelsAndWebAuthTests
                 static (_, _) => new ProcessResult(0, string.Empty, string.Empty),
                 ["https://admin-test.trycloudflare.com"]);
 
-            using var store = new ReviewerSettingsStore(new(), tempConfig);
+            using var store = new ReviewerSettingsStore(ReviewerSettings.Default, tempConfig);
             using var handler = new StubHttpMessageHandler(static _ => (HttpStatusCode.OK, "[]"));
             var (api, httpClient) = GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult(string.Empty));
             using var ownedClient = httpClient;
@@ -143,29 +144,31 @@ public sealed class ReactiveViewModelsAndWebAuthTests
         }
     }
 
-    /// <summary>Verifies direct localhost requests have Admin Mode access while tunneled requests require a single-use invite and never gain Admin Mode access.</summary>
+    /// <summary>Verifies direct localhost requests have Admin Mode access while tunneled collaborators reuse their invite link across sessions and never gain Admin Mode access.</summary>
     /// <param name="cancellationToken">Test cancellation token.</param>
     /// <returns>A task representing the asynchronous test.</returns>
     [Test]
-    public async Task WebPipeline_LocalOwnerVersusTunneledGuest_EnforcesInviteCookieAndBlocksRemoteAdmin(CancellationToken cancellationToken)
+    public async Task WebPipeline_LocalOwnerVersusTunneledCollaborator_AllowsReusableInviteAndBlocksRemoteAdmin(CancellationToken cancellationToken)
     {
-        var tempConfig = Path.Combine(Path.GetTempPath(), $"prr-web-{Guid.NewGuid():N}.json");
+        var tempDir = Path.Combine(Path.GetTempPath(), $"prr-web-{Guid.NewGuid():N}");
+        var tempConfig = Path.Combine(tempDir, "settings.json");
+        var tempInvites = Path.Combine(tempDir, "invites.json");
         try
         {
+            using var store = new ReviewerSettingsStore(ReviewerSettings.Default, tempConfig);
+            using var inviteGate = new InviteGate(TimeProvider.System, tempInvites);
+
             var builder = WebApplication.CreateBuilder();
             _ = builder.WebHost.UseTestServer();
-            _ = builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?> { ["SettingsFile"] = tempConfig });
 
-            Program.ConfigureHost(builder);
+            Program.ConfigureHost(builder, store, inviteGate);
             _ = builder.Services.AddSingleton<IProcessRunner>(new FakeProcessRunner());
 
             await using var app = builder.Build();
             Program.ConfigurePipeline(app);
 
-            var store = app.Services.GetRequiredService<ReviewerSettingsStore>();
-            _ = await store.SaveAsync(new() { AllowedOwners = [AllowedOrg], GitHubToken = "tok" }, cancellationToken);
-            var inviteGate = app.Services.GetRequiredService<InviteGate>();
-            var (_, secretToken) = inviteGate.MintInvite("reviewer-1", TimeSpan.FromMinutes(GuestInviteMinutes));
+            _ = await store.SaveAsync(ReviewerSettings.Default with { AllowedOwners = [AllowedOrg], GitHubToken = "tok" }, cancellationToken);
+            var (record, secretToken) = inviteGate.MintInvite("reviewer-1", lifetime: null);
 
             await app.StartAsync(cancellationToken);
             using var client = app.GetTestClient();
@@ -182,9 +185,9 @@ public sealed class ReactiveViewModelsAndWebAuthTests
             await Assert.That(redeemRes.StatusCode).IsEqualTo(HttpStatusCode.Redirect);
             var cookiePair = ExtractCookiePair(redeemRes);
 
-            using var replayRedeemReq = CreateTunneledRequest(HttpMethod.Get, $"/invite/{secretToken}", cookie: null);
-            var replayRedeemRes = await client.SendAsync(replayRedeemReq, cancellationToken);
-            await Assert.That(replayRedeemRes.Headers.Location?.ToString()).IsEqualTo("/?inviteError=1");
+            using var secondDeviceRedeemReq = CreateTunneledRequest(HttpMethod.Get, $"/invite/{secretToken}", cookie: null);
+            var secondDeviceRedeemRes = await client.SendAsync(secondDeviceRedeemReq, cancellationToken);
+            await Assert.That(secondDeviceRedeemRes.Headers.Location?.ToString()).IsEqualTo("/");
 
             using var guestAdminReq = CreateTunneledRequest(HttpMethod.Get, "/api/admin/status", cookiePair);
             var guestAdminRes = await client.SendAsync(guestAdminReq, cancellationToken);
@@ -195,12 +198,18 @@ public sealed class ReactiveViewModelsAndWebAuthTests
             guestReviewReq.Content = JsonContent.Create(guestTarget, WebJsonContext.Default.PullRequestTarget);
             var guestReviewRes = await client.SendAsync(guestReviewReq, cancellationToken);
             await Assert.That(guestReviewRes.StatusCode).IsEqualTo(HttpStatusCode.Accepted);
+
+            _ = inviteGate.RevokeInvite(record.Id);
+            using var revokedReviewReq = CreateTunneledRequest(HttpMethod.Post, "/api/reviews", cookiePair);
+            revokedReviewReq.Content = JsonContent.Create(guestTarget, WebJsonContext.Default.PullRequestTarget);
+            var revokedReviewRes = await client.SendAsync(revokedReviewReq, cancellationToken);
+            await Assert.That(revokedReviewRes.StatusCode).IsEqualTo(HttpStatusCode.Unauthorized);
         }
         finally
         {
-            if (File.Exists(tempConfig))
+            if (Directory.Exists(tempDir))
             {
-                File.Delete(tempConfig);
+                Directory.Delete(tempDir, recursive: true);
             }
         }
     }

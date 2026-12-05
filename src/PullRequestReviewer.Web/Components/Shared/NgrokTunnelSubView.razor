@@ -1,0 +1,17 @@
+@inherits ReactiveComponentBase<AdminViewModel>
+
+@if (ViewModel is not null)
+{
+    <div class="field">
+        <label>Ngrok Auth Token</label>
+        <input type="password" placeholder="ngrok authtoken" @bind="ViewModel.NgrokAuthToken" />
+    </div>
+    <div class="field">
+        <label>Optional Persistent Domain</label>
+        <input type="text" placeholder="your-name.ngrok-free.app" @bind="ViewModel.NgrokDomain" />
+    </div>
+    <div class="field">
+        <label>Optional Edge OAuth Provider</label>
+        <input type="text" placeholder="github, google, or microsoft" @bind="ViewModel.NgrokOAuthProvider" />
+    </div>
+}

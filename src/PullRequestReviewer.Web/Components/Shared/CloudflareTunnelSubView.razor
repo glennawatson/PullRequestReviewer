@@ -1,0 +1,17 @@
+@inherits ReactiveComponentBase<AdminViewModel>
+
+@if (ViewModel is not null)
+{
+    <div class="field">
+        <label>Optional Cloudflare Named Tunnel Token (blank runs zero-account Quick Tunnel)</label>
+        <input type="password" placeholder="eyJhIjoi..." @bind="ViewModel.CloudflareTunnelToken" />
+    </div>
+    <div class="field">
+        <label>Public Base URL (when using a Named Tunnel)</label>
+        <input type="text" placeholder="https://review.example.com" @bind="ViewModel.PublicBaseUrl" />
+    </div>
+    <div class="field">
+        <label>Optional Allowed Zero Trust Emails (comma-separated)</label>
+        <input type="text" placeholder="alice@example.com, bob@example.com" @bind="ViewModel.CloudflareAllowedEmailsText" />
+    </div>
+}

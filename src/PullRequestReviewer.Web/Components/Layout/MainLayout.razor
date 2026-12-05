@@ -1,5 +1,4 @@
 @inherits LayoutComponentBase
-@inject TunnelHost TunnelHost
 
 <div class="app-shell">
     <header class="topbar">
@@ -9,29 +8,17 @@
         </a>
 
         <nav class="topbar-nav">
-            @if (TunnelHost.Current.IsOpen)
-            {
-                <span class="badge badge-live">
-                    Shared: @(TunnelHost.Current.PublicUri?.ToString() ?? TunnelHost.Current.Provider.ToString())
-                </span>
-            }
-            else
-            {
-                <span class="badge">Localhost Only</span>
-            }
-
+            <TunnelStatusBadge Status="CurrentTunnelStatus" />
             <a class="nav-pill" href="/">Review Studio</a>
 
             @if (_isOwner)
             {
-                <a class="nav-pill" href="/admin">Admin Mode</a>
+                <OwnerNavControls />
             }
-            else
+
+            @if (!_isOwner)
             {
-                <span class="badge">Guest: @_callerLabel</span>
-                <form method="post" action="/auth/logout" style="margin: 0;">
-                    <button type="submit" class="btn">Sign Out</button>
-                </form>
+                <GuestNavControls CallerLabel="@_callerLabel" />
             }
         </nav>
     </header>
@@ -40,26 +27,3 @@
         @Body
     </main>
 </div>
-
-@code {
-    private bool _isOwner = true;
-    private string _callerLabel = "owner";
-
-    /// <summary>Gets or sets the cascading authentication state.</summary>
-    [CascadingParameter]
-    public Task<AuthenticationState>? AuthStateTask { get; set; }
-
-    /// <inheritdoc />
-    protected override async Task OnParametersSetAsync()
-    {
-        if (AuthStateTask is null)
-        {
-            return;
-        }
-
-        var state = await AuthStateTask;
-        var role = state.User.FindFirst(RequestAccessHelpers.RoleClaimType)?.Value;
-        _isOwner = string.Equals(role, RequestAccessHelpers.OwnerRoleValue, StringComparison.Ordinal);
-        _callerLabel = state.User.Identity?.Name ?? "guest";
-    }
-}

@@ -11,11 +11,11 @@ using PullRequestReviewer.Tunnels;
 
 namespace PullRequestReviewer.Web.Security;
 
-/// <summary>Static helpers for distinguishing direct localhost owner requests from tunneled guest requests.</summary>
+/// <summary>Static helpers for distinguishing direct localhost owner requests from tunneled collaborator requests.</summary>
 public static class RequestAccessHelpers
 {
-    /// <summary>Default lifetime in hours for the browser session cookie.</summary>
-    private const int CookieLifetimeHours = 8;
+    /// <summary>HTTP Bearer scheme prefix.</summary>
+    private const string BearerPrefix = "Bearer ";
 
     /// <summary>Reverse-proxy and tunnel headers whose presence proves a loopback socket was forwarded from outside.</summary>
     private static readonly string[] TunnelForwardingHeaders =
@@ -31,7 +31,7 @@ public static class RequestAccessHelpers
         "X-Tunnel-Authorization",
     ];
 
-    /// <summary>Gets the name of the HTTP-only cookie carrying a redeemed guest session token.</summary>
+    /// <summary>Gets the name of the HTTP-only cookie carrying a redeemed collaborator session token.</summary>
     public static string SessionCookieName => "prr_session";
 
     /// <summary>Gets the claim type storing the caller role (<c>owner</c> or <c>guest</c>).</summary>
@@ -40,12 +40,12 @@ public static class RequestAccessHelpers
     /// <summary>Gets the role claim value assigned to the direct localhost owner.</summary>
     public static string OwnerRoleValue => "owner";
 
-    /// <summary>Gets the role claim value assigned to an invited external guest.</summary>
+    /// <summary>Gets the role claim value assigned to an invited collaborator.</summary>
     public static string GuestRoleValue => "guest";
 
     /// <summary>Resolves the <see cref="RequestCaller"/> for <paramref name="context"/>.</summary>
     /// <param name="context">Current HTTP context.</param>
-    /// <param name="inviteGate">Invite gate validating guest cookies.</param>
+    /// <param name="inviteGate">Invite gate validating collaborator cookies and bearer tokens.</param>
     /// <returns>Resolved <see cref="RequestCaller"/>.</returns>
     public static RequestCaller ResolveCaller(HttpContext context, InviteGate inviteGate)
     {
@@ -57,9 +57,15 @@ public static class RequestAccessHelpers
             return new(IsLocalOwner: true, IsAuthenticated: true, OwnerRoleValue);
         }
 
-        return context.Request.Cookies.TryGetValue(SessionCookieName, out var cookieValue)
-            && inviteGate.TryValidateSession(cookieValue, out var guestLabel)
-            ? new(IsLocalOwner: false, IsAuthenticated: true, guestLabel)
+        if (context.Request.Cookies.TryGetValue(SessionCookieName, out var cookieValue)
+            && inviteGate.TryValidateSession(cookieValue, out var cookieLabel))
+        {
+            return new(IsLocalOwner: false, IsAuthenticated: true, cookieLabel);
+        }
+
+        return TryExtractBearerToken(context) is { } bearerToken
+            && inviteGate.TryValidateInviteToken(bearerToken, out var bearerLabel)
+            ? new(IsLocalOwner: false, IsAuthenticated: true, bearerLabel)
             : new(IsLocalOwner: false, IsAuthenticated: false, "anonymous");
     }
 
@@ -84,7 +90,7 @@ public static class RequestAccessHelpers
         return new(new ClaimsIdentity(claims, authenticationType: "PullRequestReviewer"));
     }
 
-    /// <summary>Writes the HTTP-only session cookie after redeeming a single-use invite.</summary>
+    /// <summary>Writes the long-lived HTTP-only session cookie after opening a collaborator invite link.</summary>
     /// <param name="context">Current HTTP context.</param>
     /// <param name="sessionToken">Issued session token.</param>
     /// <param name="now">Current UTC timestamp.</param>
@@ -93,17 +99,14 @@ public static class RequestAccessHelpers
         ArgumentNullException.ThrowIfNull(context);
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionToken);
 
-        var isHttps = context.Request.IsHttps
-            || string.Equals(context.Request.Headers["X-Forwarded-Proto"], "https", StringComparison.OrdinalIgnoreCase);
-
-        var options = new CookieOptions { HttpOnly = true, IsEssential = true, SameSite = SameSiteMode.Lax, Secure = isHttps, Path = "/", Expires = now.AddHours(CookieLifetimeHours) };
+        var options = new CookieOptions { HttpOnly = true, IsEssential = true, SameSite = SameSiteMode.Lax, Secure = true, Path = "/", Expires = now.AddDays(InviteGate.DefaultSessionDays) };
         context.Response.Cookies.Append(SessionCookieName, sessionToken, options);
     }
 
-    /// <summary>Formats a full shareable invite URL using the active tunnel URI or configured public base URL.</summary>
+    /// <summary>Formats a full shareable collaborator invite URL using the active tunnel URI or configured public base URL.</summary>
     /// <param name="tunnelStatus">Current tunnel status.</param>
     /// <param name="settings">Current settings.</param>
-    /// <param name="secretToken">Raw single-use invite token.</param>
+    /// <param name="secretToken">Raw collaborator invite token.</param>
     /// <returns>Complete invite URL.</returns>
     public static string BuildInviteUrl(TunnelStatus tunnelStatus, ReviewerSettings settings, string secretToken)
     {
@@ -126,6 +129,17 @@ public static class RequestAccessHelpers
         ArgumentNullException.ThrowIfNull(settings);
         var port = settings.ListenPort > 0 ? settings.ListenPort : ReviewerSettings.DefaultListenPort;
         return new(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{port}"));
+    }
+
+    /// <summary>Extracts a <c>Bearer</c> token from the HTTP <c>Authorization</c> header when present.</summary>
+    /// <param name="context">HTTP context.</param>
+    /// <returns>Trimmed bearer token or <see langword="null"/>.</returns>
+    private static string? TryExtractBearerToken(HttpContext context)
+    {
+        var header = context.Request.Headers.Authorization.ToString();
+        return header.StartsWith(BearerPrefix, StringComparison.OrdinalIgnoreCase)
+            ? header[BearerPrefix.Length..].Trim()
+            : null;
     }
 
     /// <summary>Checks whether <paramref name="context"/> arrived directly over loopback with zero forwarding headers.</summary>

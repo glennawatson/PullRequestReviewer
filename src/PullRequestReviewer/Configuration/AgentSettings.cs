@@ -7,8 +7,18 @@ using System.Diagnostics;
 namespace PullRequestReviewer.Configuration;
 
 /// <summary>Configures the coding CLI agent invoked inside checked-out pull request folders.</summary>
+/// <param name="Kind">Selected coding CLI agent family.</param>
+/// <param name="ExecutablePath">Optional executable path override.</param>
+/// <param name="Model">Optional model identifier passed via <c>--model</c>.</param>
+/// <param name="ExtraArguments">Optional extra command-line flags appended before the prompt.</param>
+/// <param name="TimeoutMinutes">Timeout in minutes for a single review run.</param>
 [DebuggerDisplay("AgentSettings: {Kind} (Model={Model})")]
-public sealed record AgentSettings
+public sealed record AgentSettings(
+    AgentKind Kind,
+    string? ExecutablePath,
+    string? Model,
+    IReadOnlyList<string> ExtraArguments,
+    int TimeoutMinutes)
 {
     /// <summary>Default maximum minutes per review run.</summary>
     private const int DefaultTimeoutMinutesValue = 20;
@@ -16,18 +26,11 @@ public sealed record AgentSettings
     /// <summary>Gets the default maximum minutes per review run.</summary>
     public static int DefaultTimeoutMinutes => DefaultTimeoutMinutesValue;
 
-    /// <summary>Gets the selected coding CLI agent family.</summary>
-    public AgentKind Kind { get; init; } = AgentKind.ClaudeCode;
-
-    /// <summary>Gets an optional executable path override.</summary>
-    public string? ExecutablePath { get; init; }
-
-    /// <summary>Gets an optional model identifier passed via <c>--model</c>.</summary>
-    public string? Model { get; init; }
-
-    /// <summary>Gets optional extra command-line flags appended before the prompt.</summary>
-    public IReadOnlyList<string> ExtraArguments { get; init; } = [];
-
-    /// <summary>Gets the timeout in minutes for a single review run.</summary>
-    public int TimeoutMinutes { get; init; } = DefaultTimeoutMinutesValue;
+    /// <summary>Gets the default <see cref="AgentSettings"/> instance.</summary>
+    public static AgentSettings Default { get; } = new(
+        AgentKind.ClaudeCode,
+        ExecutablePath: null,
+        Model: null,
+        ExtraArguments: [],
+        DefaultTimeoutMinutesValue);
 }

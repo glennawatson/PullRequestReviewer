@@ -109,7 +109,7 @@ public static class WebEndpoints
         {
             return TypedResults.Problem(detail: ex.Message, statusCode: StatusCodes.Status403Forbidden);
         }
-        catch (ArgumentOutOfRangeException ex)
+        catch (ArgumentException ex)
         {
             return TypedResults.Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest);
         }

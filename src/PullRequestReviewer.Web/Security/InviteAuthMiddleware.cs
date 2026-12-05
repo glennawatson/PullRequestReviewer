@@ -7,7 +7,7 @@ using PullRequestReviewer.Security;
 
 namespace PullRequestReviewer.Web.Security;
 
-/// <summary>HTTP middleware enforcing single-use invite authentication on tunneled traffic and restricting Admin Mode to localhost.</summary>
+/// <summary>HTTP middleware enforcing collaborator invite authentication on tunneled traffic and restricting Admin Mode to localhost.</summary>
 [DebuggerDisplay("InviteAuthMiddleware")]
 public sealed class InviteAuthMiddleware
 {
@@ -63,9 +63,9 @@ public sealed class InviteAuthMiddleware
         await _next(context).ConfigureAwait(false);
     }
 
-    /// <summary>Checks whether <paramref name="path"/> is accessible prior to invite redemption.</summary>
+    /// <summary>Checks whether <paramref name="path"/> is accessible prior to invite authentication.</summary>
     /// <param name="path">Request path.</param>
-    /// <returns><see langword="true"/> for invite redemption, health check, and static icon/stylesheet assets.</returns>
+    /// <returns><see langword="true"/> for invite sign-in, health check, and static icon/stylesheet assets.</returns>
     private static bool IsPublicPath(string path) =>
         path.Equals("/healthz", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/invite/", StringComparison.OrdinalIgnoreCase)
@@ -86,7 +86,7 @@ public sealed class InviteAuthMiddleware
         || path.StartsWith("/admin/", StringComparison.OrdinalIgnoreCase)
         || path.StartsWith("/api/admin", StringComparison.OrdinalIgnoreCase);
 
-    /// <summary>Writes either a 401 response for API/SignalR paths or the static HTML invite redemption gate for browser navigation.</summary>
+    /// <summary>Writes either a 401 response for API/SignalR paths or the static HTML collaborator sign-in gate for browser navigation.</summary>
     /// <param name="context">Current HTTP context.</param>
     /// <param name="path">Request path.</param>
     /// <returns>A task representing the response write.</returns>
@@ -101,7 +101,7 @@ public sealed class InviteAuthMiddleware
 
         var hasError = context.Request.Query.ContainsKey("inviteError");
         var errorBanner = hasError
-            ? "<div class=\"banner banner-error\">That invite token is invalid, expired, or has already been redeemed.</div>"
+            ? "<div class=\"banner banner-error\">That collaborator invite token is invalid, expired, or has been revoked.</div>"
             : string.Empty;
 
         context.Response.StatusCode = StatusCodes.Status401Unauthorized;
@@ -112,7 +112,7 @@ public sealed class InviteAuthMiddleware
             <head>
               <meta charset="utf-8" />
               <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-              <title>PullRequestReviewer - Invite Required</title>
+              <title>PullRequestReviewer - Collaborator Access</title>
               <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
               <link rel="stylesheet" href="/app.css" />
             </head>
@@ -127,12 +127,15 @@ public sealed class InviteAuthMiddleware
                 </header>
                 <main class="workspace" style="max-width: 480px; margin-top: 48px;">
                   <section class="card">
-                    <h1 class="card-title">Redeem Single-Use Invite</h1>
-                    <p class="muted">Open the full invite link shared by the host, or paste your <span class="mono">prr_...</span> invite token below.</p>
+                    <h1 class="card-title">Collaborator Sign-In</h1>
+                    <p class="muted">
+                      Open the collaborator link shared by the host, or paste your reusable
+                      <span class="mono">prr_...</span> token to save a browser session cookie.
+                    </p>
                     {{errorBanner}}
                     <form method="post" action="/auth/redeem" style="display: flex; flex-direction: column; gap: 12px;">
                       <div class="field">
-                        <label for="token">Invite Token</label>
+                        <label for="token">Collaborator Token</label>
                         <input id="token" name="token" type="password" placeholder="prr_..." autocomplete="off" required />
                       </div>
                       <button type="submit" class="btn btn-primary">Unlock Reviewer</button>

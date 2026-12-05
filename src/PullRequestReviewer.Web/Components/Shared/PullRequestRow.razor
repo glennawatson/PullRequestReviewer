@@ -10,19 +10,3 @@
     </div>
     <span class="muted">@PullRequest.User.Login · @PullRequest.Head.Ref → @PullRequest.Base.Ref</span>
 </button>
-
-@code {
-    /// <summary>Gets or sets the pull request represented by this row.</summary>
-    [Parameter]
-    public required GitHubPullRequest PullRequest { get; set; }
-
-    /// <summary>Gets or sets a value indicating whether this pull request is selected.</summary>
-    [Parameter]
-    public bool Selected { get; set; }
-
-    /// <summary>Gets or sets the selection callback.</summary>
-    [Parameter]
-    public EventCallback<GitHubPullRequest> OnSelect { get; set; }
-
-    private Task HandleClickAsync() => OnSelect.InvokeAsync(PullRequest);
-}
