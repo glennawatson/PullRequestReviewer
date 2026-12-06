@@ -151,35 +151,22 @@ public sealed class CircuitFuzzTests
     /// <summary>Verifies a page whose session ended is signed out by the timed re-check.</summary>
     /// <param name="cancellationToken">Test cancellation token.</param>
     /// <returns>A task representing the asynchronous test.</returns>
+    /// <exception cref="InvalidDataException">Thrown when a page whose session ended stays signed in.</exception>
     [Test]
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
-    public Task Revalidation_EndedSession_SignsPageOut(CancellationToken cancellationToken) =>
-        Gen.Bool.SampleAsync(
-            async endSession =>
-            {
-                using var gate = new InviteGate();
-                using var provider = new SessionRevalidatingAuthenticationStateProvider(NullLoggerFactory.Instance, gate, QuickCheck);
-                var (_, secret) = gate.MintInvite(GuestName, lifetime: null);
-                _ = gate.TryRedeemInvite(secret, out var sessionToken, out _);
-                _ = gate.TryValidateSession(sessionToken, out var guest);
-                provider.SetAuthenticationState(Task.FromResult(new AuthenticationState(
-                    RequestAccessHelpers.CreatePrincipal(new(IsLocalOwner: false, IsAuthenticated: true, GuestName, guest!.InviteId, guest.SessionHash)))));
+    public async Task Revalidation_EndedSession_SignsPageOut(CancellationToken cancellationToken)
+    {
+        // An ended session is always tried once, since only it waits for the timed re-check.
+        if (!await CheckRevalidationAsync(endSession: true, cancellationToken))
+        {
+            throw new InvalidDataException("A page whose session ended stayed signed in");
+        }
 
-                // Setting the state raises its own change, so only changes after it count.
-                var signedOut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                provider.AuthenticationStateChanged += _ => signedOut.TrySetResult();
-                if (endSession)
-                {
-                    _ = gate.EndSession(sessionToken);
-                    await signedOut.Task.WaitAsync(SignOutWait, cancellationToken);
-                    var state = await provider.GetAuthenticationStateAsync();
-                    return state.User.Identity?.IsAuthenticated != true;
-                }
-
-                return !signedOut.Task.IsCompleted;
-            },
+        await Gen.Bool.SampleAsync(
+            async endSession => await CheckRevalidationAsync(endSession, cancellationToken),
             iter: OpenWeight,
             threads: 1);
+    }
 
     /// <summary>Verifies every audit entry is written to the log once, as a warning exactly when it was denied.</summary>
     [Test]
@@ -209,6 +196,34 @@ public sealed class CircuitFuzzTests
 
             return logger.Warnings == denied && logger.Informations == entries.Length - denied;
         });
+    }
+
+    /// <summary>Signs a page in on a live session, ends the session or not, and checks the timed re-check agrees.</summary>
+    /// <param name="endSession">Whether the session ends.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><see langword="true"/> when the page is signed out exactly when the session ended.</returns>
+    private static async Task<bool> CheckRevalidationAsync(bool endSession, CancellationToken cancellationToken)
+    {
+        using var gate = new InviteGate();
+        using var provider = new SessionRevalidatingAuthenticationStateProvider(NullLoggerFactory.Instance, gate, QuickCheck);
+        var (_, secret) = gate.MintInvite(GuestName, lifetime: null);
+        _ = gate.TryRedeemInvite(secret, out var sessionToken, out _);
+        _ = gate.TryValidateSession(sessionToken, out var guest);
+        provider.SetAuthenticationState(Task.FromResult(new AuthenticationState(
+            RequestAccessHelpers.CreatePrincipal(new(IsLocalOwner: false, IsAuthenticated: true, GuestName, guest!.InviteId, guest.SessionHash)))));
+
+        // Setting the state raises its own change, so only changes after it count.
+        var signedOut = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        provider.AuthenticationStateChanged += _ => signedOut.TrySetResult();
+        if (endSession)
+        {
+            _ = gate.EndSession(sessionToken);
+            await signedOut.Task.WaitAsync(SignOutWait, cancellationToken);
+            var state = await provider.GetAuthenticationStateAsync();
+            return state.User.Identity?.IsAuthenticated != true;
+        }
+
+        return !signedOut.Task.IsCompleted;
     }
 
     /// <summary>Runs one sequence of page events and checks the limit after each.</summary>

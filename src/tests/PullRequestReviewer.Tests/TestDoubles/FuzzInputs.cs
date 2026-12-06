@@ -10,6 +10,9 @@ namespace PullRequestReviewer.Tests.TestDoubles;
 /// <summary>Generators for text a user could type into a setting, mixing random text with pieces known to break parsers.</summary>
 internal static class FuzzInputs
 {
+    /// <summary>The allowed GitHub owner used by the edge settings.</summary>
+    internal const string OwnerName = "reactiveui";
+
     /// <summary>Weight for the most common choice in a frequency mix.</summary>
     private const int Common = 4;
 
@@ -39,9 +42,6 @@ internal static class FuzzInputs
 
     /// <summary>One more character than the review guidance allows.</summary>
     private const int OverInstructionChars = 4001;
-
-    /// <summary>The allowed GitHub owner used by the edge settings.</summary>
-    private const string OwnerName = "reactiveui";
 
     /// <summary>Character used to fill over-long text.</summary>
     private const char Filler = (char)0x61;

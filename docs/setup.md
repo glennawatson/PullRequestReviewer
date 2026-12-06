@@ -301,7 +301,7 @@ Keep the same port numbers inside and outside the container. The owner page chec
 
 The app container needs a container CLI and the engine's socket. **Anyone who can use that socket can start containers.** With rootful Docker that means root on the host, as Docker's docs explain: "only trusted users should be allowed to control your Docker daemon". Prefer rootless Podman or rootless Docker for this layout, or use layout B.
 
-The app image includes `podman-remote` by default. For Docker, build it with `--build-arg CONTAINER_CLI=docker.io`.
+The app image includes `podman-remote` by default. For Docker, build it with `--build-arg CONTAINER_CLI=docker-cli`.
 
 The checkout path the app passes to the engine must exist on the host. Mount a work folder at **the same path** inside and outside, and point `TMPDIR` at it.
 
@@ -331,7 +331,7 @@ Then set **Container CLI** to `podman-remote` in Admin. `keep-id` maps your user
 **Docker:**
 
 ```sh
-docker build --build-arg CONTAINER_CLI=docker.io -t pull-request-reviewer:local .
+docker build --build-arg CONTAINER_CLI=docker-cli -t pull-request-reviewer:local .
 docker run -d --name prr \
   --read-only --cap-drop ALL --security-opt no-new-privileges \
   --tmpfs /tmp:rw,size=1g \

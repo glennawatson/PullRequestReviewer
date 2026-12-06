@@ -82,7 +82,8 @@ public sealed class SettingsFuzzTests
     public async Task AcceptedSettings_BuildLockedDownContainerRun() =>
         await Assert.That(static () => Gen.Select(FuzzInputs.Settings, HostEnvironment).Sample(static (settings, environment) =>
         {
-            if (ReviewerSettingsValidator.DescribeProblem(settings) is not null || settings.Agent.Container is not { } container)
+            // The app only builds a container run, and the validator only checks container options, when the container is on.
+            if (ReviewerSettingsValidator.DescribeProblem(settings) is not null || settings.Agent.Container is not { Enabled: true } container)
             {
                 return true;
             }

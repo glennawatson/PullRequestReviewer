@@ -20,8 +20,8 @@ public sealed class RepositoryIndexTests : IDisposable
     /// <summary>Organisation that is allowed.</summary>
     private const string Org = "reactiveui";
 
-    /// <summary>User whose organisation lookup returns 404, so the user endpoint is used.</summary>
-    private const string User = "glennawatson";
+    /// <summary>Personal account whose organisation lookup returns 404, so the user endpoint is used.</summary>
+    private const string PersonalOwner = "glennawatson";
 
     /// <summary>More repositories than the index keeps per owner.</summary>
     private const int ManyRepositories = 305;
@@ -51,7 +51,7 @@ public sealed class RepositoryIndexTests : IDisposable
         var seed = ReviewerSettings.Default with
         {
             GitHubToken = "tok",
-            AllowedOwners = [Org, " ", User],
+            AllowedOwners = [Org, " ", PersonalOwner],
             AllowedRepositories = [ListedRepository, "missing/repo", $"{Org}/repo1", "not-a-slug", ListedRepository],
         };
         using var store = new ReviewerSettingsStore(seed, _settingsPath);
@@ -64,7 +64,7 @@ public sealed class RepositoryIndexTests : IDisposable
 
         await Assert.That(index.Current).IsSameReferenceAs(repositories);
         await Assert.That(Names(repositories)).Contains(ListedRepository);
-        await Assert.That(Names(repositories)).Contains($"{User}/Tool");
+        await Assert.That(Names(repositories)).Contains($"{PersonalOwner}/Tool");
         await Assert.That(Names(repositories)).DoesNotContain("someone/repo1");
         await Assert.That(Names(repositories)).DoesNotContain("missing/repo");
         await Assert.That(CountOwner(repositories, Org)).IsEqualTo(MaxPerOwner);
@@ -76,7 +76,7 @@ public sealed class RepositoryIndexTests : IDisposable
     [Test]
     public async Task SyncAsync_UserReposRefused_FallsBackToOwners(CancellationToken cancellationToken)
     {
-        using var store = new ReviewerSettingsStore(ReviewerSettings.Default with { GitHubToken = "tok", AllowedOwners = [User] }, _settingsPath);
+        using var store = new ReviewerSettingsStore(ReviewerSettings.Default with { GitHubToken = "tok", AllowedOwners = [PersonalOwner] }, _settingsPath);
         using var handler = new StubHttpMessageHandler(static request => request.RequestUri!.AbsolutePath == "/user/repos"
             ? (HttpStatusCode.Unauthorized, """{"message":"Bad credentials"}""")
             : Respond(request.RequestUri.AbsolutePath));
@@ -86,7 +86,7 @@ public sealed class RepositoryIndexTests : IDisposable
 
         var repositories = await index.SyncAsync(cancellationToken);
 
-        await Assert.That(Names(repositories)).IsEquivalentTo([$"{User}/Tool"]);
+        await Assert.That(Names(repositories)).IsEquivalentTo([$"{PersonalOwner}/Tool"]);
     }
 
     /// <summary>
@@ -99,7 +99,7 @@ public sealed class RepositoryIndexTests : IDisposable
     public async Task SyncAsync_PartialOrForeignRecords_AreSkipped(CancellationToken cancellationToken)
     {
         const string Answer = """[{},null,{"owner":{}},{"full_name":"glennawatson/NoName","owner":{"login":"glennawatson"}},{"name":"NoFullName","owner":{"login":"glennawatson"}},{"name":"Tool","full_name":"someone/Tool","owner":{"login":"someone"}},{"name":"Kept","full_name":"glennawatson/Kept","owner":{"login":"glennawatson"}}]""";
-        using var store = new ReviewerSettingsStore(ReviewerSettings.Default with { GitHubToken = "tok", AllowedOwners = [User], AllowedRepositories = ["glennawatson/Gone"] }, _settingsPath);
+        using var store = new ReviewerSettingsStore(ReviewerSettings.Default with { GitHubToken = "tok", AllowedOwners = [PersonalOwner], AllowedRepositories = ["glennawatson/Gone"] }, _settingsPath);
         using var handler = new StubHttpMessageHandler(static request => request.RequestUri!.AbsolutePath.StartsWith("/repos/", StringComparison.Ordinal)
             ? (HttpStatusCode.OK, """{"name":"Renamed","full_name":"glennawatson/Renamed","owner":{"login":"other"}}""")
             : (HttpStatusCode.OK, Answer));
@@ -109,7 +109,7 @@ public sealed class RepositoryIndexTests : IDisposable
 
         var repositories = await index.SyncAsync(cancellationToken);
 
-        await Assert.That(Names(repositories)).IsEquivalentTo([$"{User}/Kept"]);
+        await Assert.That(Names(repositories)).IsEquivalentTo([$"{PersonalOwner}/Kept"]);
     }
 
     /// <summary>Verifies saving new settings drops repositories that are no longer allowed, and a store change before any sync changes nothing.</summary>
@@ -118,16 +118,16 @@ public sealed class RepositoryIndexTests : IDisposable
     [Test]
     public async Task SettingsChange_DropsRepositoriesNoLongerAllowed(CancellationToken cancellationToken)
     {
-        using var store = new ReviewerSettingsStore(ReviewerSettings.Default with { GitHubToken = "tok", AllowedOwners = [Org, User] }, _settingsPath);
+        using var store = new ReviewerSettingsStore(ReviewerSettings.Default with { GitHubToken = "tok", AllowedOwners = [Org, PersonalOwner] }, _settingsPath);
         using var handler = new StubHttpMessageHandler(static request => Respond(request.RequestUri!.AbsolutePath));
         var (api, client) = GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"));
         using var ownedClient = client;
         using var index = new RepositoryIndex(api, store, new FakeProcessRunner());
         _ = await store.SaveAsync(store.Current, cancellationToken);
         _ = await index.SyncAsync(cancellationToken);
-        _ = await store.SaveAsync(store.Current with { AllowedOwners = [User] }, cancellationToken);
+        _ = await store.SaveAsync(store.Current with { AllowedOwners = [PersonalOwner] }, cancellationToken);
 
-        await Assert.That(Names(index.Current)).IsEquivalentTo([$"{User}/Tool"]);
+        await Assert.That(Names(index.Current)).IsEquivalentTo([$"{PersonalOwner}/Tool"]);
     }
 
     /// <summary>Verifies open pull requests are listed for an allowed repository and refused for others.</summary>
@@ -183,7 +183,7 @@ public sealed class RepositoryIndexTests : IDisposable
         "/user/repos" => (HttpStatusCode.OK, ManyRepos("someone")),
         "/orgs/reactiveui/repos" => (HttpStatusCode.OK, ManyRepos(Org)),
         "/orgs/glennawatson/repos" => (HttpStatusCode.NotFound, """{"message":"Not Found"}"""),
-        "/users/glennawatson/repos" => (HttpStatusCode.OK, $"[{Repo(User, "Tool")}]"),
+        "/users/glennawatson/repos" => (HttpStatusCode.OK, $"[{Repo(PersonalOwner, "Tool")}]"),
         "/repos/dotnet/runtime" => (HttpStatusCode.OK, Repo("dotnet", "runtime")),
         "/repos/reactiveui/ReactiveUI/pulls" => (HttpStatusCode.OK, """[{"number":7,"title":"Fix","draft":false,"user":{"login":"dev"},"html_url":"https://github.com/reactiveui/ReactiveUI/pull/7","updated_at":"2026-12-01T00:00:00Z","head":{"ref":"fix","sha":"abc"},"base":{"ref":"main","sha":"def"}}]"""),
         _ => (HttpStatusCode.NotFound, """{"message":"Not Found"}"""),

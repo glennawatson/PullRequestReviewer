@@ -248,6 +248,12 @@ public sealed class DispatcherFuzzTests
             await RunScriptedAsync(new(step, "OPEN", FileOutputs[0], IsPrivate: false), new(false, false, false, default, default, default), cancellationToken);
         }
 
+        // Every shape of answer file once on a review that succeeds, so both the file and the fallback output are used.
+        foreach (var file in FileOutputs)
+        {
+            await RunScriptedAsync(new(string.Empty, "OPEN", file, IsPrivate: false), new(false, false, false, default, default, default), cancellationToken);
+        }
+
         await Gen.Select(script, who).SampleAsync(
             async (scripted, setup) => await RunScriptedAsync(scripted, setup, cancellationToken),
             iter: Sequences,
@@ -317,6 +323,10 @@ public sealed class DispatcherFuzzTests
             {
                 throw new InvalidDataException($"{script} with {setup} ended {run.Status}: {run.ErrorMessage}; posted {cli.PostedBody}");
             }
+
+            // A finished run can be closed more than once, by the page and by the dispatcher.
+            run.Dispose();
+            run.Dispose();
         }
         finally
         {
@@ -496,14 +506,40 @@ public sealed class DispatcherFuzzTests
     /// <returns>A task that completes when every review has finished.</returns>
     private static async Task FloodAsync(Step step, SequenceState state, CancellationToken cancellationToken)
     {
+        // Runs an earlier step held open keep their slots until released, and new runs would queue behind them.
+        _ = state.Held.TrySetResult();
         state.Cli.AgentGate = Task.CompletedTask;
         for (var i = 0; i < LargeBurstMax; i++)
         {
-            if (TryDispatch(state, FloodTargets[step.Pick % FloodTargets.Length], Requesters[step.Flag ? 1 : 0]) is { } run)
+            if (TryDispatch(state, FloodTargets[step.Pick % FloodTargets.Length], Requesters[step.Flag ? 1 : 0]) is not { } run)
             {
-                await run.Completion.WaitAsync(SettleTimeout, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+                continue;
             }
+
+            await run.Completion.WaitAsync(SettleTimeout, cancellationToken).ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            CheckFinished(run, state);
         }
+    }
+
+    /// <summary>Checks a review finished within the settle time, once no agent run was held open.</summary>
+    /// <param name="run">Run.</param>
+    /// <param name="state">Objects under test.</param>
+    /// <exception cref="InvalidDataException">Thrown when the run is still going, which means it was never given a slot.</exception>
+    private static void CheckFinished(ReviewRun run, SequenceState state)
+    {
+        if (run.Completion.IsCompleted)
+        {
+            return;
+        }
+
+        var active = 0;
+        foreach (var other in state.Dispatcher.CurrentRuns)
+        {
+            active += other.IsActive ? 1 : 0;
+        }
+
+        var target = $"{run.Target.RepoSlug}#{run.Target.PullNumber}";
+        throw new InvalidDataException($"{target} by {run.RequesterId} never finished: still {run.Status}, with {active} runs active");
     }
 
     /// <summary>Asks for many reviews from one requester, waiting for each when the step says so.</summary>

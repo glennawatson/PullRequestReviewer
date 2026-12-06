@@ -1,5 +1,37 @@
 # Builds PullRequestReviewer.Web on .NET 11 and runs it with git, GitHub CLI, Claude Code and Codex installed,
 # so reviews run entirely inside the container.
+#
+# The runtime is Wolfi, whose packages are rebuilt quickly when a fix is published, so the image carries far fewer
+# known issues than a general-purpose distribution. Renovate moves the pinned Wolfi digest, which picks up those fixes.
+
+# renovate: datasource=github-releases depName=containers/podman
+ARG PODMAN_VERSION=6.2.1
+
+# Installs the agent CLIs. Claude Code's install script fetches its native binary, so it is allowed to run.
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS agent-tools
+ARG CLAUDE_CODE_VERSION=latest
+ARG CODEX_VERSION=latest
+RUN apk add --no-cache nodejs-24 npm \
+    && npm install --global --prefix /opt/agent-tools --no-fund --no-audit --allow-scripts=@anthropic-ai/claude-code \
+        "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" \
+        "@openai/codex@${CODEX_VERSION}" \
+    && npm cache clean --force
+
+# Downloads the Podman client from Podman's own release, which is newer than the distribution build, and checks it
+# against the checksum file published with the same release. Renovate bumps the version.
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS cli-tools
+ARG TARGETARCH
+ARG PODMAN_VERSION
+WORKDIR /downloads
+RUN PODMAN_ASSET="podman-remote-static-linux_${TARGETARCH}.tar.gz" \
+    && PODMAN_RELEASE="https://github.com/containers/podman/releases/download/v${PODMAN_VERSION}" \
+    && curl --fail --silent --show-error --location --remote-name "${PODMAN_RELEASE}/${PODMAN_ASSET}" \
+    && curl --fail --silent --show-error --location --output podman.sha256 "${PODMAN_RELEASE}/shasums" \
+    && grep " ${PODMAN_ASSET}$" podman.sha256 | sha256sum --check --strict \
+    && tar --extract --gzip --file "${PODMAN_ASSET}" --directory /downloads \
+    && mkdir -p /opt/cli-tools/bin \
+    && install -m 0755 "$(find /downloads -type f -name "podman-remote-static-linux_${TARGETARCH}")" /opt/cli-tools/bin/podman-remote
+
 FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:df45bb838cf806ad4436aac1bf2246187824dd6b87c7c6d08b35238a33a57112 AS build
 ARG TARGETARCH
 WORKDIR /repo
@@ -23,21 +55,23 @@ RUN dotnet publish src/PullRequestReviewer.Web/PullRequestReviewer.Web.csproj \
     --output /app/publish \
     -p:MinVerSkip=true
 
-# The full (not chiseled) image is needed because the coding CLIs run on Node.js and the reviews shell out to git and gh.
-FROM mcr.microsoft.com/dotnet/aspnet:11.0-resolute@sha256:529e320c926237e4e65460db697c580d8f83c0c573bb340e6846a7e8d46cb8bf AS runtime
-ARG CLAUDE_CODE_VERSION=latest
-ARG CODEX_VERSION=latest
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:cc7d4006ee760d035bbfb8475cabbed324d2ee400bfce8972742a318608d31fd AS runtime
 
-# Container CLI used when each review's agent runs in its own sibling container (see docs/setup.md).
-# podman-remote talks to a Podman socket; use --build-arg CONTAINER_CLI=docker.io for a Docker host.
-ARG CONTAINER_CLI=podman-remote
+# Container CLI used when each review's agent runs in its own sibling container (see docs/setup.md). The default,
+# podman-remote, talks to a Podman socket and comes from the cli-tools stage. Use --build-arg CONTAINER_CLI=docker-cli
+# for a Docker host.
+ARG CONTAINER_CLI=
 
-RUN export DEBIAN_FRONTEND=noninteractive \
-    && apt-get update \
-    && apt-get install --yes --no-install-recommends ca-certificates git gh nodejs npm ${CONTAINER_CLI} \
-    && npm install --global --no-fund --no-audit "@anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}" "@openai/codex@${CODEX_VERSION}" \
-    && npm cache clean --force \
-    && rm -rf /var/lib/apt/lists/*
+# The same user ID as the official .NET images, so existing volumes and the documented run commands keep working.
+ENV APP_UID=1654 \
+    DOTNET_RUNNING_IN_CONTAINER=true
+
+RUN apk add --no-cache aspnet-11-runtime ca-certificates-bundle git gh nodejs-24 ${CONTAINER_CLI} \
+    && adduser -D -u "${APP_UID}" -h /home/app app
+
+COPY --from=agent-tools /opt/agent-tools /opt/agent-tools
+COPY --from=cli-tools /opt/cli-tools/bin/ /usr/local/bin/
+ENV PATH=/opt/agent-tools/bin:$PATH
 
 WORKDIR /app
 COPY --from=build /app/publish ./
