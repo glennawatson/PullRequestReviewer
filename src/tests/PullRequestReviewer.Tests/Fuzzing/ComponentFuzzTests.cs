@@ -150,24 +150,41 @@ public sealed class ComponentFuzzTests
     {
         var steps = Gen.Select(Gen.Int[0, MaxPick], Gen.Int[0, MaxPick], FuzzInputs.Text, static (element, value, text) => new Step(element, value, text)).Array[1, MaxSteps];
         var seed = Gen.Select(Gen.Bool, Gen.Int[0, MaxPick], Gen.Bool, Gen.Bool, static (filled, pick, container, sharing) => new Seed(filled, pick, container, sharing));
-        await Gen.Select(Gen.Enum<Caller>(), steps, seed).SampleAsync(
-            async (caller, sequence, start) =>
-            {
-                await using var harness = await ComponentHarness.StartAsync(TunnelLines, cancellationToken);
-                await SeedAsync(harness.App, start, cancellationToken);
-                var cut = render(harness.Context, caller);
-                foreach (var step in sequence)
-                {
-                    await FireAsync(cut, step);
-                    CheckOwnerOnly(cut, caller);
-                }
 
-                // Let background updates such as the repository search land, then use every control once.
-                await WaitUntilQuietAsync(cut, cancellationToken);
-                await SweepAsync(cut, sequence[0], caller);
-            },
+        // The owner on a filled app sees every part of a page, so that case runs first whatever the seed.
+        await RunCaseAsync(render, Caller.Owner, [new(0, 0, string.Empty)], new(Filled: true, Pick: 0, Container: true, Sharing: false), cancellationToken);
+        await Gen.Select(Gen.Enum<Caller>(), steps, seed).SampleAsync(
+            async (caller, sequence, start) => await RunCaseAsync(render, caller, sequence, start, cancellationToken),
             iter: Sequences,
             threads: 1);
+    }
+
+    /// <summary>Renders a page for one caller and starting state, fires the steps at it, then uses every control once.</summary>
+    /// <param name="render">Renders the page.</param>
+    /// <param name="caller">Who is looking.</param>
+    /// <param name="sequence">Events to fire.</param>
+    /// <param name="start">Starting state.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous check.</returns>
+    private static async Task RunCaseAsync(
+        Func<BunitContext, Caller, IRenderedComponent<IComponent>> render,
+        Caller caller,
+        Step[] sequence,
+        Seed start,
+        CancellationToken cancellationToken)
+    {
+        await using var harness = await ComponentHarness.StartAsync(TunnelLines, cancellationToken);
+        await SeedAsync(harness.App, start, cancellationToken);
+        var cut = render(harness.Context, caller);
+        foreach (var step in sequence)
+        {
+            await FireAsync(cut, step);
+            CheckOwnerOnly(cut, caller);
+        }
+
+        // Let background updates such as the repository search land, then use every control once.
+        await WaitUntilQuietAsync(cut, cancellationToken);
+        await SweepAsync(cut, sequence[0], caller);
     }
 
     /// <summary>

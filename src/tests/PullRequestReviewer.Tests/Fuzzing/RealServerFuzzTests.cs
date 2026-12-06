@@ -27,6 +27,9 @@ public sealed class RealServerFuzzTests
     /// <summary>Status the server itself sends for a request it cannot read, before the app sees it.</summary>
     private const int BadRequest = 400;
 
+    /// <summary>Status the server itself sends for a request line naming an HTTP version it does not speak, before the app sees it.</summary>
+    private const int HttpVersionNotSupported = 505;
+
     /// <summary>Missing content roots tried.</summary>
     private const long MissingRootCases = 20;
 
@@ -96,6 +99,10 @@ public sealed class RealServerFuzzTests
                 try
                 {
                     await RealServerHost.WaitForHealthAsync(ownerPort, cancellationToken);
+
+                    // Both home pages first, whatever the seed: drawing them builds the services a page needs, such as the GitHub client.
+                    await SendAndCheckAsync(new(ownerPort, "GET", "/", string.Empty, string.Empty, WellFormed: true), cancellationToken);
+                    await SendAndCheckAsync(new(guestPort, "GET", "/", string.Empty, string.Empty, WellFormed: true), cancellationToken);
                     await RequestGen(ownerPort, guestPort).SampleAsync(
                         async request => await SendAndCheckAsync(request, cancellationToken),
                         iter: Requests,
@@ -149,13 +156,14 @@ public sealed class RealServerFuzzTests
             return;
         }
 
-        if (answer.Status >= FirstServerError)
+        var refusedByServer = answer.Status is BadRequest or HttpVersionNotSupported;
+        if (answer.Status >= FirstServerError && !refusedByServer)
         {
             throw new InvalidDataException($"Server error {answer.Status} for {request}");
         }
 
         // The server itself refuses a malformed request line before the app runs, so only requests the app sees carry its headers.
-        if (request.WellFormed && answer.Status != BadRequest && (!answer.Headers.Contains("x-frame-options: deny") || !answer.Headers.Contains("content-security-policy:")))
+        if (request.WellFormed && !refusedByServer && (!answer.Headers.Contains("x-frame-options: deny") || !answer.Headers.Contains("content-security-policy:")))
         {
             throw new InvalidDataException($"Security headers missing from {answer.Status} for {request}: {string.Join(" | ", answer.Headers)}");
         }

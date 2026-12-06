@@ -32,6 +32,9 @@ public sealed class ViewModelFuzzTests
     /// <summary>Most live log lines the review studio keeps.</summary>
     private const int MaxLiveLogLines = 600;
 
+    /// <summary>Pull request number a collaborator types.</summary>
+    private const int TypedPullNumber = 77;
+
     /// <summary>Highest pick used to choose a property, command or list item.</summary>
     private const int MaxPick = 1_000;
 
@@ -241,6 +244,7 @@ public sealed class ViewModelFuzzTests
         var requester = Gen.Frequency((KnownWeight, Gen.OneOf(Requesters)), (1, FuzzValues.For(typeof(ReviewRequester)).Select(static r => r as ReviewRequester ?? ReviewRequester.Owner)));
         var steps = StepGen(properties).Array[1, MaxSteps];
         await CheckLiveLogCappedAsync(cancellationToken);
+        await CheckRefusedStartShownAsync(cancellationToken);
         await Gen.Select(requester, steps, Gen.Bool).SampleAsync(
             async (who, sequence, busy) =>
             {
@@ -395,15 +399,25 @@ public sealed class ViewModelFuzzTests
         }
     }
 
-    /// <summary>Loads each saved network and proxy pair and checks the sandbox network choice the page shows for it.</summary>
+    /// <summary>Removes one of two owners, loads each saved network and proxy pair and checks the network choice shown, then a loosening extra argument.</summary>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task that completes when every pair has been checked.</returns>
-    /// <exception cref="InvalidDataException">Thrown when a pair shows the wrong choice.</exception>
+    /// <exception cref="InvalidDataException">Thrown when removing an owner drops the wrong ones, a pair shows the wrong choice, or a loosening argument still has a preview.</exception>
     private static async Task CheckLoadedNetworkModesAsync(CancellationToken cancellationToken)
     {
         await using var harness = await WebAppHarness.StartAsync(TunnelLines, cancellationToken);
         using var scope = harness.Services.CreateScope();
-        var agent = scope.ServiceProvider.GetRequiredService<AdminViewModel>().Agent;
+        var admin = scope.ServiceProvider.GetRequiredService<AdminViewModel>();
+        var agent = admin.Agent;
+
+        // Removing one of several owners keeps the rest, whatever case it is typed in.
+        admin.AllowedOwners = [FuzzInputs.OwnerName, "glennawatson"];
+        _ = await admin.RemoveOwnerCommand.Execute("ReactiveUI");
+        if (admin.AllowedOwners is not [var kept] || kept != "glennawatson")
+        {
+            throw new InvalidDataException($"Removing one owner left {string.Join(", ", admin.AllowedOwners)}");
+        }
+
         foreach (var (network, proxy, expected) in SavedNetworks)
         {
             agent.Load(ReviewerSettings.Default.Agent with { Container = AgentContainerSettings.Default with { Network = network, HttpsProxy = proxy } });
@@ -411,6 +425,44 @@ public sealed class ViewModelFuzzTests
             {
                 throw new InvalidDataException($"Network {network} with proxy {proxy} showed {agent.NetworkMode}, not {expected}");
             }
+        }
+
+        // An extra argument that loosens the lockdown has no command to preview, only a problem to show.
+        agent.Load(ReviewerSettings.Default.Agent with { ExtraArguments = ["--dangerously-skip-permissions"] });
+        if (agent.BuildCommandPreview() is not null || agent.DescribeProblem() is null)
+        {
+            throw new InvalidDataException("A loosening extra argument still showed a command preview");
+        }
+    }
+
+    /// <summary>Has a collaborator start a second review while the first still runs, and checks the refusal is shown.</summary>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task that completes when the refusal has been checked.</returns>
+    /// <exception cref="InvalidDataException">Thrown when the typed pull number is not used, the second review starts, or no error is shown.</exception>
+    private static async Task CheckRefusedStartShownAsync(CancellationToken cancellationToken)
+    {
+        await using var harness = await WebAppHarness.StartAsync(TunnelLines, cancellationToken);
+        using var scope = harness.Services.CreateScope();
+        var vm = scope.ServiceProvider.GetRequiredService<ReviewStudioViewModel>();
+        var index = harness.Services.GetRequiredService<RepositoryIndex>();
+        _ = await index.SyncAsync(cancellationToken);
+        harness.Cli.AgentGate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously).Task;
+        vm.Requester = Requesters[1];
+        _ = await vm.SelectRepositoryCommand.Execute(index.Current[0]);
+
+        // A typed pull number is used when no listed pull request is picked.
+        vm.SelectedPullRequest = null;
+        vm.ManualPullNumber = " 77 ";
+        if (vm.ResolveSelectedTarget() is not { PullNumber: TypedPullNumber })
+        {
+            throw new InvalidDataException($"The typed pull number gave {vm.ResolveSelectedTarget()}");
+        }
+
+        var first = await vm.StartReviewCommand.Execute();
+        var second = await vm.StartReviewCommand.Execute();
+        if (first is null || second is not null || !vm.IsError)
+        {
+            throw new InvalidDataException($"A second review while one runs gave {second?.Id ?? "nothing"} with status {vm.StatusMessage}");
         }
     }
 

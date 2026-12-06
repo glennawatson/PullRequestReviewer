@@ -39,6 +39,9 @@ public sealed class RepositoryIndexFuzzTests
     /// <summary>Quiet window for the typeahead stream.</summary>
     private static readonly TimeSpan QuietWindow = TimeSpan.FromMilliseconds(1);
 
+    /// <summary>Longest one sequence may take; every answer is local, so a slower one is stuck.</summary>
+    private static readonly TimeSpan SequenceLimit = TimeSpan.FromSeconds(10);
+
     /// <summary>Error statuses GitHub can answer with.</summary>
     private static readonly HttpStatusCode[] ErrorStatuses =
     [
@@ -110,11 +113,13 @@ public sealed class RepositoryIndexFuzzTests
             static (kind, count, status, text) => new Answer(kind, count, ErrorStatuses[status], text));
         var steps = Gen.Select(Gen.Enum<StepKind>(), FuzzInputs.Settings, FuzzInputs.Text, static (kind, settings, text) => new Step(kind, settings, text)).Array[1, MaxSteps];
 
-        // A listed repository GitHub no longer shows, whatever the seed.
+        // A listed repository GitHub no longer shows, whatever the seed. A not-found answer is not retried, so this
+        // case can use the overload on the real clock.
         var gone = ReviewerSettings.Default with { AllowedRepositories = ["reactiveui/Gone"] };
-        await RunSequenceAsync(gone, [new(AnswerKind.Error, 0, HttpStatusCode.NotFound, "gone")], [new(StepKind.Sync, gone, "gone")], cancellationToken);
+        await RunSequenceAsync(gone, [new(AnswerKind.Error, 0, HttpStatusCode.NotFound, "gone")], [new(StepKind.Sync, gone, "gone")], realClock: true, cancellationToken)
+            .WaitAsync(SequenceLimit, cancellationToken);
         await Gen.Select(FuzzInputs.Settings, answer.Array[1, MaxAnswers], steps).SampleAsync(
-            async (settings, answers, sequence) => await RunSequenceAsync(settings, answers, sequence, cancellationToken),
+            async (settings, answers, sequence) => await RunSequenceAsync(settings, answers, sequence, realClock: false, cancellationToken).WaitAsync(SequenceLimit, cancellationToken),
             iter: Sequences);
     }
 
@@ -122,9 +127,10 @@ public sealed class RepositoryIndexFuzzTests
     /// <param name="settings">Starting settings.</param>
     /// <param name="answers">Answers GitHub cycles through.</param>
     /// <param name="sequence">Steps to run.</param>
+    /// <param name="realClock">Whether the client retries on the real clock, through the overload that takes no clock.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task representing the asynchronous check.</returns>
-    private static async Task RunSequenceAsync(ReviewerSettings settings, Answer[] answers, Step[] sequence, CancellationToken cancellationToken)
+    private static async Task RunSequenceAsync(ReviewerSettings settings, Answer[] answers, Step[] sequence, bool realClock, CancellationToken cancellationToken)
     {
         var path = Path.Combine(Path.GetTempPath(), $"prr-index-fuzz-{Guid.NewGuid():N}.json");
         var served = 0;
@@ -133,7 +139,11 @@ public sealed class RepositoryIndexFuzzTests
             // One owner is always allowed, so every sync asks GitHub about at least one owner.
             using var store = new ReviewerSettingsStore(settings with { GitHubToken = "tok", AllowedOwners = [.. settings.AllowedOwners, "reactiveui"] }, path);
             using var handler = new StubHttpMessageHandler(request => Respond(request, answers[Interlocked.Increment(ref served) % answers.Length]));
-            var (api, client) = GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"));
+
+            // Rate-limit and server-error answers are retried with back-off; this clock skips the waiting.
+            var (api, client) = realClock
+                ? GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"))
+                : GitHubClientHelpers.CreateClient(handler, static _ => ValueTask.FromResult("tok"), new ImmediateTimeProvider());
             using var ownedClient = client;
             var index = new RepositoryIndex(api, store, new FakeProcessRunner());
             using (index)
