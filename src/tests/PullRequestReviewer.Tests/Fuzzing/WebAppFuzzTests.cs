@@ -31,6 +31,9 @@ public sealed class WebAppFuzzTests
     /// <summary>Highest pull request number tried.</summary>
     private const int MaxPullNumber = 100;
 
+    /// <summary>Longest one sequence may take. A sequence normally takes well under a second.</summary>
+    private static readonly TimeSpan SequenceLimit = TimeSpan.FromSeconds(30);
+
     /// <summary>Routes the app serves, with the method a browser or script uses for each.</summary>
     private static readonly (string Method, string Path)[] Routes =
     [
@@ -117,7 +120,7 @@ public sealed class WebAppFuzzTests
             (RequestWeight, request),
             (1, Gen.Select(Gen.Enum<StepKind>(), FuzzInputs.Text, static (kind, text) => new Step(kind, "GET", "/", 0, string.Empty, string.Empty, BodyKind.None, CookieKind.None, text))));
         await step.Array[1, MaxSteps].SampleAsync(
-            async sequence => await RunSequenceAsync(sequence, cancellationToken),
+            async sequence => await RunBoundedAsync(sequence, cancellationToken),
             iter: Sequences,
             threads: 1);
     }
@@ -128,16 +131,37 @@ public sealed class WebAppFuzzTests
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static string OriginFor(int port) => port == WebAppHarness.OwnerPort ? "http://127.0.0.1:5180" : "https://demo.trycloudflare.com";
 
-    /// <summary>Runs one sequence against a freshly started app.</summary>
+    /// <summary>Runs one sequence, failing with the step it stopped on when it takes too long.</summary>
     /// <param name="sequence">Steps to run.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>A task representing the asynchronous check.</returns>
-    private static async Task RunSequenceAsync(Step[] sequence, CancellationToken cancellationToken)
+    /// <exception cref="InvalidDataException">Thrown when the sequence does not finish in time.</exception>
+    private static async Task RunBoundedAsync(Step[] sequence, CancellationToken cancellationToken)
     {
-        await using var harness = await WebAppHarness.StartAsync(cancellationToken);
+        // A request that never answers would otherwise hold every test that shares the harness until the whole run times out.
         var state = new SequenceState();
+        try
+        {
+            await RunSequenceAsync(sequence, state, cancellationToken).WaitAsync(SequenceLimit, cancellationToken);
+        }
+        catch (TimeoutException ex)
+        {
+            throw new InvalidDataException($"The sequence stopped on {state.Current} for {SequenceLimit}", ex);
+        }
+    }
+
+    /// <summary>Runs one sequence against a freshly started app.</summary>
+    /// <param name="sequence">Steps to run.</param>
+    /// <param name="state">Tokens and cookies, and the step running now.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous check.</returns>
+    private static async Task RunSequenceAsync(Step[] sequence, SequenceState state, CancellationToken cancellationToken)
+    {
+        state.Current = "starting the app";
+        await using var harness = await WebAppHarness.StartAsync(cancellationToken);
         foreach (var step in sequence)
         {
+            state.Current = step.ToString();
             switch (step.Kind)
             {
                 case StepKind.SignIn:
@@ -165,7 +189,9 @@ public sealed class WebAppFuzzTests
             }
         }
 
+        state.Current = "the final sign-in check";
         await CheckFreshSessionAsync(harness, cancellationToken);
+        state.Current = "stopping the app";
     }
 
     /// <summary>
@@ -363,6 +389,9 @@ public sealed class WebAppFuzzTests
 
         /// <summary>Gets or sets the last session cookie.</summary>
         public string? Cookie { get; set; }
+
+        /// <summary>Gets or sets what the sequence is doing now.</summary>
+        public string Current { get; set; } = string.Empty;
     }
 
     /// <summary>One generated step.</summary>
