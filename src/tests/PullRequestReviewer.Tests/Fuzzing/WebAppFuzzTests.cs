@@ -119,6 +119,12 @@ public sealed class WebAppFuzzTests
             (RequestWeight, realistic),
             (RequestWeight, request),
             (1, Gen.Select(Gen.Enum<StepKind>(), FuzzInputs.Text, static (kind, text) => new Step(kind, "GET", "/", 0, string.Empty, string.Empty, BodyKind.None, CookieKind.None, text))));
+
+        // The step seed 5C6BN_R06871 found, whatever the seed: a Host header whose international name does not decode once
+        // left the in-process server waiting forever.
+        await RunBoundedAsync(
+            [new(StepKind.Request, "HEAD", "/%61dmin", WebAppHarness.GuestPort, "日本--podman--restricted", "http://127.0.0.1:9999", BodyKind.Garbage, CookieKind.None, "garbage")],
+            cancellationToken);
         await step.Array[1, MaxSteps].SampleAsync(
             async sequence => await RunBoundedAsync(sequence, cancellationToken),
             iter: Sequences,
