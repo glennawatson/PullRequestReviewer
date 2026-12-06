@@ -36,6 +36,9 @@ public sealed class RealServerFuzzTests
     /// <summary>Weight of a well-formed request against a raw one.</summary>
     private const int WellFormedWeight = 3;
 
+    /// <summary>Weight of the normal Host header against one that does not decode.</summary>
+    private const int NormalHostWeight = 4;
+
     /// <summary>Longest a failed start may take before it counts as having started.</summary>
     private static readonly TimeSpan StartWait = TimeSpan.FromSeconds(30);
 
@@ -101,8 +104,8 @@ public sealed class RealServerFuzzTests
                     await RealServerHost.WaitForHealthAsync(ownerPort, cancellationToken);
 
                     // Both home pages first, whatever the seed: drawing them builds the services a page needs, such as the GitHub client.
-                    await SendAndCheckAsync(new(ownerPort, "GET", "/", string.Empty, string.Empty, WellFormed: true), cancellationToken);
-                    await SendAndCheckAsync(new(guestPort, "GET", "/", string.Empty, string.Empty, WellFormed: true), cancellationToken);
+                    await SendAndCheckAsync(new(ownerPort, "GET", "/", string.Empty, string.Empty, string.Empty, WellFormed: true), cancellationToken);
+                    await SendAndCheckAsync(new(guestPort, "GET", "/", string.Empty, string.Empty, string.Empty, WellFormed: true), cancellationToken);
                     await RequestGen(ownerPort, guestPort).SampleAsync(
                         async request => await SendAndCheckAsync(request, cancellationToken),
                         iter: Requests,
@@ -124,14 +127,16 @@ public sealed class RealServerFuzzTests
     private static Gen<RawRequest> RequestGen(int ownerPort, int guestPort)
     {
         var port = Gen.OneOf(ownerPort, guestPort);
+        var host = Gen.Frequency((NormalHostWeight, Gen.Const(string.Empty)), (1, FuzzHttp.UndecodableHost));
         var wellFormed = Gen.Select(
             FuzzHttp.Method,
             FuzzHttp.Path,
             port,
+            host,
             FuzzHttp.Origin,
             FuzzInputs.Text,
-            static (method, path, p, origin, body) => new RawRequest(p, method, FuzzHttp.ToPath(path).ToUriComponent(), origin, body, WellFormed: true));
-        var raw = Gen.Select(FuzzInputs.Text, FuzzInputs.Text, port, static (method, path, p) => new RawRequest(p, method, path, string.Empty, string.Empty, WellFormed: false));
+            static (method, path, p, h, origin, body) => new RawRequest(p, method, FuzzHttp.ToPath(path).ToUriComponent(), h, origin, body, WellFormed: true));
+        var raw = Gen.Select(FuzzInputs.Text, FuzzInputs.Text, port, static (method, path, p) => new RawRequest(p, method, path, string.Empty, string.Empty, string.Empty, WellFormed: false));
         return Gen.Frequency((WellFormedWeight, wellFormed), (1, raw));
     }
 
@@ -152,7 +157,8 @@ public sealed class RealServerFuzzTests
         var answer = await ReadHeadAsync(reader, timeout.Token);
         if (answer.Status is null)
         {
-            // The server closed the connection without answering, which it does for requests it cannot read.
+            // The server closed the connection without answering, which it does for requests it cannot read, including a
+            // Host header whose international name does not decode. The next request checks it is still serving.
             return;
         }
 
@@ -209,11 +215,12 @@ public sealed class RealServerFuzzTests
     /// <param name="Port">Port it is sent to.</param>
     /// <param name="Method">Method text.</param>
     /// <param name="Target">Request target text.</param>
+    /// <param name="Host">Host header as sent on the wire, or empty for the listener's own address.</param>
     /// <param name="Origin">Origin header, or empty for none.</param>
     /// <param name="Body">Body text.</param>
     /// <param name="WellFormed">Whether the request line is one the server passes to the app.</param>
     [DebuggerDisplay("{Method} {Target} on {Port}")]
-    private sealed record RawRequest(int Port, string Method, string Target, string Origin, string Body, bool WellFormed)
+    private sealed record RawRequest(int Port, string Method, string Target, string Host, string Origin, string Body, bool WellFormed)
     {
         /// <summary>Builds the bytes sent on the wire.</summary>
         /// <returns>The request text.</returns>
@@ -221,7 +228,7 @@ public sealed class RealServerFuzzTests
         {
             var body = FuzzHttp.WellFormed(Body);
             var builder = new StringBuilder();
-            _ = builder.Append(CultureInfo.InvariantCulture, $"{Method} {Target} HTTP/1.1\r\nHost: 127.0.0.1:{Port}\r\nConnection: close\r\n");
+            _ = builder.Append(CultureInfo.InvariantCulture, $"{Method} {Target} HTTP/1.1\r\nHost: {(Host.Length == 0 ? $"127.0.0.1:{Port}" : Host)}\r\nConnection: close\r\n");
             if (Origin.Length > 0)
             {
                 _ = builder.Append(CultureInfo.InvariantCulture, $"Origin: {Origin}\r\n");

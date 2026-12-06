@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Globalization;
 using System.Net;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -35,10 +36,18 @@ internal static class FuzzHttp
         "/missing", "/ADMIN", "/%61dmin", "//admin", "/admin/../invite",
     ];
 
-    /// <summary>Host header values, local and public.</summary>
+    /// <summary>
+    /// Host header values, as sent on the wire, whose international name does not decode. ASP.NET Core cannot read them
+    /// while it sets up the request, so the server closes the connection before the app runs. The last one is the host a
+    /// fuzz seed found.
+    /// </summary>
+    private static readonly string[] UndecodableHosts = ["xn--a--b", "xn--", "xn--zz", new HostString("日本--podman--restricted").ToUriComponent()];
+
+    /// <summary>Host header values, local and public, and names that do not decode.</summary>
     private static readonly string[] Hosts =
     [
         "127.0.0.1", "127.0.0.1:5180", "localhost", "localhost:5181", "[::1]", "::1", "reviews.example.com", "demo.trycloudflare.com", "evil.example", string.Empty,
+        .. UndecodableHosts,
     ];
 
     /// <summary>Origin header values a browser or an attacker could send, where empty means no header.</summary>
@@ -53,6 +62,9 @@ internal static class FuzzHttp
 
     /// <summary>Gets a request path the app serves, guards or refuses, or one built from fuzz text.</summary>
     public static Gen<string> Path { get; } = Gen.Frequency((Known, Gen.OneOf(Paths)), (1, FuzzInputs.Text.Select(static t => $"/{t}")));
+
+    /// <summary>Gets a Host header value, as sent on the wire, whose international name does not decode.</summary>
+    public static Gen<string> UndecodableHost { get; } = Gen.OneOf(UndecodableHosts);
 
     /// <summary>Gets a Host header value.</summary>
     public static Gen<string> Host { get; } = Gen.Frequency((Known, Gen.OneOf(Hosts)), (1, FuzzInputs.Text));
@@ -92,7 +104,18 @@ internal static class FuzzHttp
             // Converting to the wire form is where a bad international name throws, so do it here once. A real server
             // refuses a Host header that does not parse as part of an address before the app sees it.
             var value = new HostString(host);
-            return Uri.TryCreate($"http://{value.ToUriComponent()}/", UriKind.Absolute, out _) ? value : new("evil.example");
+            var wire = value.ToUriComponent();
+
+            // The host reads the header back from its wire form and decodes any international name in it. A name that
+            // does not decode makes a real server close the connection before the app runs, and the in-process test server
+            // never answers it at all.
+            var name = new HostString(wire).Host;
+            if (name.Contains("xn--", StringComparison.Ordinal))
+            {
+                _ = new IdnMapping().GetUnicode(name);
+            }
+
+            return Uri.TryCreate($"http://{wire}/", UriKind.Absolute, out _) ? value : new("evil.example");
         }
         catch (ArgumentException)
         {
