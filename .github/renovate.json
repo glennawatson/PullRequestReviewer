@@ -38,6 +38,13 @@
       "matchStrings": ["(?m)^#:sdk\\s+(?<depName>[^@\\s]+)@(?<currentValue>\\S+)"],
       "datasourceTemplate": "nuget",
       "depTypeTemplate": "msbuild-sdk"
+    },
+    {
+      "description": "Tool versions a Dockerfile pins in an ARG under a '# renovate:' comment, such as the GitHub CLI and Podman client downloads.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)([^/]*\\.)?Dockerfile$/"],
+      "matchStrings": ["# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\s+ARG \\w+=(?<currentValue>\\S+)"],
+      "extractVersionTemplate": "^v?(?<version>.*)$"
     }
   ],
   "vulnerabilityAlerts": {

@@ -3,6 +3,7 @@
 // See the LICENSE file in the project root for full license information.
 
 using System.Diagnostics;
+using System.Security.Cryptography;
 using PullRequestReviewer.Agents;
 using PullRequestReviewer.Configuration;
 using PullRequestReviewer.Execution;
@@ -18,9 +19,6 @@ public sealed class AgentContainerCommandTests
 
     /// <summary>Container name.</summary>
     private const string ContainerName = "prr-agent-abc123";
-
-    /// <summary>Secret value that must never reach the command line.</summary>
-    private const string SecretValue = "sk-ant-api03-secret-value";
 
     /// <summary>GitHub token variable that must never reach the container.</summary>
     private const string GitHubTokenName = "GH_TOKEN";
@@ -43,6 +41,15 @@ public sealed class AgentContainerCommandTests
     /// <summary>Whole CPU limit.</summary>
     private const double TwoCpus = 2;
 
+    /// <summary>Random bytes in each made-up credential.</summary>
+    private const int SecretBytes = 16;
+
+    /// <summary>Made-up credential that must never reach the command line. It is random so it cannot be mistaken for a real one.</summary>
+    private static readonly string SecretValue = Convert.ToHexString(RandomNumberGenerator.GetBytes(SecretBytes));
+
+    /// <summary>Made-up GitHub token that must never leave the host.</summary>
+    private static readonly string GitHubTokenValue = Convert.ToHexString(RandomNumberGenerator.GetBytes(SecretBytes));
+
     /// <summary>Gets an agent process built with container paths.</summary>
     private static ProcessSpec AgentProcess => new("claude", ["-p", "--restricted", "--", "Review it"], AgentContainerCommand.WorkspacePath);
 
@@ -52,7 +59,7 @@ public sealed class AgentContainerCommandTests
         ["PATH"] = "/usr/bin",
         ["HOME"] = "/home/me",
         ["ANTHROPIC_API_KEY"] = SecretValue,
-        [GitHubTokenName] = "ghp_should_never_leave_the_host",
+        [GitHubTokenName] = GitHubTokenValue,
         ["DOCKER_HOST"] = "unix:///run/user/1000/podman/podman.sock",
     };
 
