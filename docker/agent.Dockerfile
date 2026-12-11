@@ -66,7 +66,7 @@ USER 10001
 WORKDIR /workspace
 
 # Go.
-FROM docker.io/library/golang:1@sha256:a9a48511c94092783cd3f8021dc1588e1a8c38c7a1a1365dc14014785c9da7bc AS go
+FROM docker.io/library/golang:1@sha256:7e640138cb2c2135ae4b584f492baf015bcb1430e1442a115ea4cb88fa6e6e43 AS go
 COPY --from=agent-tools /opt/agent-tools /opt/agent-tools
 RUN useradd --uid 10001 --user-group --create-home --home-dir /agent-home --shell /usr/sbin/nologin agent
 ENV PATH=/opt/agent-tools/bin:$PATH \
