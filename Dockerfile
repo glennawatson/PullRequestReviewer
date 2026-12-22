@@ -19,7 +19,7 @@ RUN apk add --no-cache nodejs-24 npm \
 
 # Downloads the Podman client from Podman's own release, which is newer than the distribution build, and checks it
 # against the checksum file published with the same release. Renovate bumps the version.
-FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS cli-tools
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS cli-tools
 ARG TARGETARCH
 ARG PODMAN_VERSION
 WORKDIR /downloads
@@ -32,7 +32,7 @@ RUN PODMAN_ASSET="podman-remote-static-linux_${TARGETARCH}.tar.gz" \
     && mkdir -p /opt/cli-tools/bin \
     && install -m 0755 "$(find /downloads -type f -name "podman-remote-static-linux_${TARGETARCH}")" /opt/cli-tools/bin/podman-remote
 
-FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:2a660309f71c98a08ed4f643fa97af262918c1ceb692121c05b08ad9b5e36e01 AS build
+FROM mcr.microsoft.com/dotnet/sdk:11.0-resolute@sha256:d50f6bd1a60bcc7a16eb0ea542e5663a7ddba5308a35f106c53e5c4465873831 AS build
 ARG TARGETARCH
 WORKDIR /repo
 
