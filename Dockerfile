@@ -8,7 +8,7 @@
 ARG PODMAN_VERSION=6.2.1
 
 # Installs the agent CLIs. Claude Code's install script fetches its native binary, so it is allowed to run.
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200 AS agent-tools
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS agent-tools
 ARG CLAUDE_CODE_VERSION=latest
 ARG CODEX_VERSION=latest
 RUN apk add --no-cache nodejs-24 npm \
@@ -55,7 +55,7 @@ RUN dotnet publish src/PullRequestReviewer.Web/PullRequestReviewer.Web.csproj \
     --output /app/publish \
     -p:MinVerSkip=true
 
-FROM cgr.dev/chainguard/wolfi-base:latest@sha256:2784fca8e78c1f0625487a63bc01b0c86c5fe66c1f3f67ed6bbed48aa6f16200 AS runtime
+FROM cgr.dev/chainguard/wolfi-base:latest@sha256:0832f44406b8c9adac5783a829e2cae1daa7a7f32f56e61135f13151995385fc AS runtime
 
 # Container CLI used when each review's agent runs in its own sibling container (see docs/setup.md). The default,
 # podman-remote, talks to a Podman socket and comes from the cli-tools stage. Use --build-arg CONTAINER_CLI=docker-cli
