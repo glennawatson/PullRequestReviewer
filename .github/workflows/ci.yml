@@ -17,7 +17,7 @@ jobs:
       contents: read
       actions: write
       pull-requests: write
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-setup-and-build.yml@99b14b061856bfed0c3cc9d40d8e42496b649b30 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-setup-and-build.yml@d8970552bd704f886f1fc271b36d6a043d0e6f92 # main
     secrets:
       SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
       SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
@@ -44,7 +44,7 @@ jobs:
       fail-fast: false
       matrix:
         runner: [ubuntu-24.04-arm, windows-11-arm]
-    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@99b14b061856bfed0c3cc9d40d8e42496b649b30 # main
+    uses: glennawatson/actions-common/.github/workflows/workflow-common-build-and-test.yml@d8970552bd704f886f1fc271b36d6a043d0e6f92 # main
     with:
       runner: ${{ matrix.runner }}
       srcFolder: 'src'
@@ -64,7 +64,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Setup .NET
-        uses: glennawatson/actions-common/.github/actions/dotnet-environment@99b14b061856bfed0c3cc9d40d8e42496b649b30 # main
+        uses: glennawatson/actions-common/.github/actions/dotnet-environment@d8970552bd704f886f1fc271b36d6a043d0e6f92 # main
         with:
           src-folder: 'src'
           stamp-version: 'false'
