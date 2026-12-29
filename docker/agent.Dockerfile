@@ -78,7 +78,7 @@ USER 10001
 WORKDIR /workspace
 
 # Rust.
-FROM docker.io/library/rust:1@sha256:d8efef4176c256ac3b3a94cb964ce570e37906df5a818b4e8a0993a886b5932f AS rust
+FROM docker.io/library/rust:1@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663 AS rust
 COPY --from=agent-tools /opt/agent-tools /opt/agent-tools
 RUN useradd --uid 10001 --user-group --create-home --home-dir /agent-home --shell /usr/sbin/nologin agent
 ENV PATH=/opt/agent-tools/bin:$PATH \
