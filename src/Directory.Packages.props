@@ -15,7 +15,7 @@
   <ItemGroup Label="ReactiveUI and HTTP">
     <PackageVersion Include="ReactiveUI" Version="$(ReactiveUIVersion)" />
     <PackageVersion Include="ReactiveUI.Blazor" Version="$(ReactiveUIVersion)" />
-    <PackageVersion Include="ReactiveUI.Binding" Version="12.2.0" />
+    <PackageVersion Include="ReactiveUI.Binding" Version="13.0.1" />
     <PackageVersion Include="ReactiveUI.Primitives" Version="$(ReactiveUIPrimitivesVersion)" />
     <PackageVersion Include="ReactiveUI.Primitives.Blazor" Version="$(ReactiveUIPrimitivesVersion)" />
     <PackageVersion Include="ReactiveUI.SourceGenerators" Version="8.0.1" />
